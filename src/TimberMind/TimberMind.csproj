@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>Mudit.TimberMind</AssemblyName>
+    <RootNamespace>Mudit.TimberMind</RootNamespace>
+    <Version>0.1.0</Version>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <NoWarn>CS1591;CS8632</NoWarn>
+    <DistDir>$(MSBuildThisFileDirectory)../../dist/TimberMind</DistDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(TimberbornManagedDir)/Timberborn.*.dll" Private="false" />
+    <Reference Include="$(TimberbornManagedDir)/Bindito.Core.dll" Private="false" />
+    <Reference Include="$(TimberbornManagedDir)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(TimberbornManagedDir)/Newtonsoft.Json.dll" Private="false" />
+    <PackageReference Include="System.Collections.Immutable" Version="8.0.0" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Resources/**/*.*" LogicalName="TimberMind/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="Dist" AfterTargets="Build">
+    <MakeDir Directories="$(DistDir)" />
+    <Copy SourceFiles="$(TargetPath);$(MSBuildThisFileDirectory)../../TimberMind/manifest.json" DestinationFolder="$(DistDir)" />
+  </Target>
+  <Target Name="Deploy" AfterTargets="Dist" Condition="'$(DeployToGame)' == 'true'">
+    <Copy SourceFiles="$(DistDir)/Mudit.TimberMind.dll;$(DistDir)/manifest.json" DestinationFolder="$(TimberbornModsDir)/TimberMind" />
+  </Target>
+</Project>

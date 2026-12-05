@@ -1,0 +1,22 @@
+# build
+bin/
+obj/
+dist/
+*.user
+Directory.Build.props.user
+# IDE
+.vs/
+.vscode/
+.idea/
+*.suo
+*.DotSettings.user
+.DS_Store
+__pycache__/
+*.pyc
+# NEVER commit proprietary game files
+*.dll
+*.pdb
+raw/
+decompiled/
+sweep/
+Managed/

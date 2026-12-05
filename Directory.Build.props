@@ -1,0 +1,11 @@
+<Project>
+  <!-- Path to Timberborn's Managed folder (game DLLs). Never commit those DLLs.
+       Override with env TIMBERBORN_MANAGED_DIR, -p:TimberbornManagedDir=..., or Directory.Build.props.user -->
+  <Import Project="$(MSBuildThisFileDirectory)Directory.Build.props.user" Condition="Exists('$(MSBuildThisFileDirectory)Directory.Build.props.user')" />
+  <PropertyGroup>
+    <TimberbornManagedDir Condition="'$(TimberbornManagedDir)' == '' and '$(TIMBERBORN_MANAGED_DIR)' != ''">$(TIMBERBORN_MANAGED_DIR)</TimberbornManagedDir>
+    <TimberbornManagedDir Condition="'$(TimberbornManagedDir)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">$(HOME)/Library/Application Support/Steam/steamapps/common/Timberborn/Timberborn.app/Contents/Resources/Data/Managed</TimberbornManagedDir>
+    <TimberbornManagedDir Condition="'$(TimberbornManagedDir)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">C:\Program Files (x86)\Steam\steamapps\common\Timberborn\Timberborn_Data\Managed</TimberbornManagedDir>
+    <TimberbornModsDir Condition="'$(TimberbornModsDir)' == ''">$(HOME)/Documents/Timberborn/Mods</TimberbornModsDir>
+  </PropertyGroup>
+</Project>

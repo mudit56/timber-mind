@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Timber Mind</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#14110d;--pn:#1f1a14;--pn2:#2a231b;--tx:#efe6d8;--mu:#a89a85;--ac:#7fbf5a;--wa:#e0a43a;--er:#e0604a;--bd:#3a3026}
+*{box-sizing:border-box}body{margin:0;font:14px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{display:flex;gap:12px;align-items:center;padding:8px 14px;background:var(--pn);border-bottom:1px solid var(--bd);flex-wrap:wrap}
+header h1{font-size:18px;margin:0 12px 0 0;color:var(--ac)}header label{color:var(--mu);font-size:13px}
+input,select,textarea,button{font:inherit;color:var(--tx);background:var(--pn2);border:1px solid var(--bd);border-radius:6px;padding:4px 8px}
+button{cursor:pointer}button.pri{background:var(--ac);color:#111;border:0;font-weight:600}button:disabled{opacity:.4;cursor:not-allowed}
+nav.tabs button.on{background:var(--ac);color:#111}
+main{display:grid;grid-template-columns:300px 1fr;height:calc(100vh - 50px)}
+aside{border-right:1px solid var(--bd);overflow:auto;padding:8px}
+aside h3{margin:10px 4px 4px;font-size:12px;text-transform:uppercase;color:var(--mu)}
+.cap{padding:4px 8px;border-radius:5px;cursor:pointer;display:flex;justify-content:space-between;gap:6px}
+.cap:hover{background:var(--pn2)}.cap.sel{background:var(--pn2);outline:1px solid var(--ac)}.cap.stub{opacity:.45}
+.tag{font-size:11px;color:var(--mu)}section{overflow:auto;padding:12px 16px}
+pre{background:var(--pn);border:1px solid var(--bd);border-radius:6px;padding:10px;overflow:auto;max-height:60vh;white-space:pre-wrap;word-break:break-word}
+textarea{width:100%;min-height:180px;font-family:ui-monospace,monospace}
+.err{color:var(--er)}.ok{color:var(--ac)}.wa{color:var(--wa)}.mu{color:var(--mu)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-bottom:12px}
+.card{background:var(--pn);border:1px solid var(--bd);border-radius:8px;padding:10px}.card b{font-size:20px;display:block}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--bd);padding:4px 6px;text-align:left;vertical-align:top}
+.md h1,.md h2,.md h3{color:var(--ac)}.md code{background:var(--pn2);padding:1px 4px;border-radius:4px}
+.hidden{display:none}
+</style></head><body>
+<header><h1>🦫 Timber Mind</h1>
+<nav class="tabs"><button data-t="dash" class="on">Dashboard</button> <button data-t="caps">Console</button> <button data-t="ledger">Ledger</button> <button data-t="docs">Skills &amp; Knowledge</button> <button data-t="events">Events</button></nav>
+<label><input type="checkbox" id="dry"> dry-run actions</label>
+<label>auto-refresh <select id="auto"><option value="0">off</option><option value="2">2s</option><option value="5" selected>5s</option><option value="15">15s</option></select></label>
+<label>token <input id="token" size="10" placeholder="(if set)"></label>
+<span id="conn" class="mu"></span></header>
+
+<div id="dash" class="tab"><section><div class="row"><button id="refresh" class="pri">Refresh</button><span id="dashTs" class="mu"></span></div><div class="cards" id="cards"></div><h3>Alerts</h3><div id="alerts"></div><details><summary class="mu">raw summary</summary><pre id="sumraw"></pre></details></section></div>
+
+<main id="caps" class="tab hidden"><aside><input id="filter" placeholder="filter…" style="width:100%"><label class="mu"><input type="checkbox" id="showStubs"> show not-implemented</label><h3>Queries</h3><div id="qlist"></div><h3>Actions</h3><div id="alist"></div></aside>
+<section><div id="capView" class="mu">Pick a query or action on the left.</div></section></main>
+
+<div id="ledger" class="tab hidden"><section>
+<div class="row"><select id="lkind"><option value="">any kind</option></select><input id="ltag" placeholder="tag"><input id="ltext" placeholder="search"><input id="lmin" type="number" min="0" max="100" placeholder="min importance" style="width:130px"><button id="lload">Load</button><button id="lessonsBtn">Lessons</button></div>
+<div id="lout"></div>
+<h3>New entry</h3><textarea id="lnew"></textarea><div class="row"><button class="pri" id="ladd">Add entry</button><span id="laddres"></span></div>
+</section></div>
+
+<div id="docs" class="tab hidden"><section><div class="row" id="doclist"></div><div class="md" id="docview"></div></section></div>
+<div id="events" class="tab hidden"><section><pre id="evout"></pre></section></div>
+
+<script>
+const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const P='/bridge'; let CAPS=[], SEL=null, TAB='dash', timer=null, evSince=0;
+$('#token').value=new URLSearchParams(location.search).get('token')||localStorage.tmToken||'';
+$('#token').onchange=()=>localStorage.tmToken=$('#token').value;
+async function api(path,opt={}){const h={'Content-Type':'application/json'};if($('#token').value)h['X-TimberMind-Token']=$('#token').value;
+  const r=await fetch(P+path,{...opt,headers:h});const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=t}
+  $('#conn').textContent=r.ok?'● connected':'● '+r.status;$('#conn').className=r.ok?'ok':'err';return {status:r.status,body:j};}
+document.querySelectorAll('nav.tabs button').forEach(b=>b.onclick=()=>{TAB=b.dataset.t;document.querySelectorAll('nav.tabs button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('hidden',x.id!==TAB));tick();});
+
+// ---------- strict client-side validation (mirrors server Schema.Validate) ----------
+function validate(v,s,path='$',errs=[]){ if(v===null||v===undefined)return errs; const t=s.type;
+  const E=(code,msg)=>errs.push({code,path,message:msg});
+  if(t==='object'){ if(typeof v!=='object'||Array.isArray(v)){E('type_mismatch','expected object');return errs}
+    if(s.properties){for(const k of Object.keys(v)){ if(s.properties[k])validate(v[k],s.properties[k],path+'.'+k,errs); else if(s.additionalProperties!==true)errs.push({code:'unknown_field',path:path+'.'+k,message:`unknown field '${k}' (allowed: ${Object.keys(s.properties).join(', ')})`});}
+      for(const r of s.required||[]) if(v[r]===undefined||v[r]===null) errs.push({code:'missing_field',path:path+'.'+r,message:`required field '${r}' missing`});}
+  } else if(t==='array'){ if(!Array.isArray(v)){E('type_mismatch','expected array');return errs} v.forEach((x,i)=>validate(x,s.items||{},`${path}[${i}]`,errs));
+  } else if(t==='string'){ if(typeof v!=='string'){E('type_mismatch','expected string');return errs}
+    if(s.enum&&!s.enum.includes(v))E('bad_enum',`'${v}' not in [${s.enum.join(', ')}]`);
+    if(s.format==='entity-id'&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v))E('bad_id',`'${v}' is not a GUID`);
+  } else if(t==='integer'||t==='number'){ if(typeof v!=='number'||!isFinite(v)){E('type_mismatch','expected '+t);return errs}
+    if(t==='integer'&&!Number.isInteger(v))E('type_mismatch','expected integer');
+    if(s.minimum!=null&&v<s.minimum)E('out_of_range',`${v} < ${s.minimum}`); if(s.maximum!=null&&v>s.maximum)E('out_of_range',`${v} > ${s.maximum}`);
+  } else if(t==='boolean'){ if(typeof v!=='boolean')E('type_mismatch','expected boolean'); }
+  return errs;}
+
+// ---------- console ----------
+async function loadCaps(){const r=await api('/capabilities');if(r.status!==200)return;CAPS=r.body.capabilities;renderList();
+  $('#lkind').innerHTML='<option value="">any kind</option>'+['decision','observation','routine','outcome','gameover','lesson','plan','aggregate'].map(k=>`<option>${k}</option>`).join('');
+  const ex=CAPS.find(c=>c.name==='ledger.add');if(ex)$('#lnew').value=JSON.stringify(ex.example,null,2);}
+function renderList(){const f=$('#filter').value.toLowerCase(),st=$('#showStubs').checked;
+  const item=c=>`<div class="cap ${c.implemented?'':'stub'} ${SEL&&SEL.name===c.name?'sel':''}" data-n="${c.name}"><span>${esc(c.name)}</span><span class="tag">${c.implemented?(c.tags[0]||''):'n/i'}</span></div>`;
+  const ok=c=>(st||c.implemented)&&(c.name+' '+c.description+' '+c.tags.join(' ')).toLowerCase().includes(f);
+  $('#qlist').innerHTML=CAPS.filter(c=>c.kind==='query'&&ok(c)).map(item).join('');$('#alist').innerHTML=CAPS.filter(c=>c.kind==='action'&&ok(c)).map(item).join('');
+  document.querySelectorAll('.cap').forEach(d=>d.onclick=()=>select(d.dataset.n));}
+$('#filter').oninput=renderList;$('#showStubs').onchange=renderList;
+function select(n){SEL=CAPS.find(c=>c.name===n);renderList();const c=SEL;
+  $('#capView').innerHTML=`<h2>${esc(c.name)} <span class="tag">${c.kind}${c.implemented?'':' · not implemented'}${c.supportsDryRun?' · dry-run':''} · ${c.cost}</span></h2>
+  <p>${esc(c.description)}</p><p class="mu">${esc(c.route)}</p>
+  <details><summary class="mu">input schema</summary><pre>${esc(JSON.stringify(c.input,null,2))}</pre></details>
+  <textarea id="payload">${esc(JSON.stringify(c.example||{},null,2))}</textarea><div id="verr" class="err"></div>
+  <div class="row"><button class="pri" id="run">${c.kind==='query'?'Run query':'Execute action'}</button>${c.kind==='query'?'<label><input type="checkbox" id="qauto"> auto-refresh this</label>':''}<span id="rmeta" class="mu"></span></div><pre id="out"></pre>`;
+  $('#payload').oninput=check;check();$('#run').onclick=run;}
+function check(){let v;try{v=JSON.parse($('#payload').value||'{}')}catch(e){$('#verr').textContent='JSON: '+e.message;$('#run').disabled=true;return null}
+  const errs=validate(v,SEL.input);$('#verr').innerHTML=errs.map(e=>`${esc(e.code)} at ${esc(e.path)}: ${esc(e.message)}`).join('<br>');$('#run').disabled=errs.length>0||!SEL.implemented;return errs.length?null:v;}
+async function run(){const v=check();if(!v)return;const c=SEL,t0=performance.now();
+  const dry=c.kind==='action'&&$('#dry').checked;
+  const r=await api(c.kind==='query'?`/query/${c.name}`:`/action/${c.name}${dry?'?dryRun=true':''}`,{method:'POST',body:JSON.stringify(v)});
+  $('#rmeta').textContent=`HTTP ${r.status} · ${Math.round(performance.now()-t0)} ms${dry?' · DRY RUN':''}`;$('#out').textContent=JSON.stringify(r.body,null,2);$('#out').className=r.status<300?'':'err';}
+
+// ---------- dashboard ----------
+const card=(k,v,cls='')=>`<div class="card"><span class="mu">${esc(k)}</span><b class="${cls}">${esc(v)}</b></div>`;
+async function dash(){const r=await api('/summary');if(r.status!==200){$('#cards').innerHTML=`<p class="err">${esc(JSON.stringify(r.body))}</p>`;return}
+  const s=r.body.result,w=s.weather,f=s.forecast,p=s.population;$('#dashTs').textContent='updated '+new Date().toLocaleTimeString()+' · '+(s.settlement||'');
+  $('#cards').innerHTML=card('Cycle / day',`${s.time.cycle} / ${s.time.cycleDay}`)+card('Speed',s.speed)+
+   card(w.isHazardous?'HAZARD: '+w.type+' ends in':'Next hazard ('+(w.nextHazardType||'?')+') in',(w.isHazardous?w.daysToHazardEnd:w.daysToHazard)+' d',w.isHazardous?'err':(w.daysToHazard<3?'wa':''))+
+   card('Hazard length',w.hazardDays+' d')+card('Food days',f.food.daysLeft,f.food.coversHazard?'ok':'err')+card('Water days',f.water.daysLeft,f.water.coversHazard?'ok':'err')+
+   card('Population',`${p.adults}A ${p.children}C ${p.bots}B`)+card('Homeless / unemployed',`${p.beds.homeless} / ${p.beaverJobs.unemployed}`,p.beds.homeless?'wa':'')+
+   card('Wellbeing',s.wellbeing)+card('Science',s.science)+card('Alerts',s.alertsCount,s.alertsCount?'wa':'')+card('Underpowered nets',s.underpoweredNetworks,s.underpoweredNetworks?'wa':'')+
+   Object.entries(s.stocks).filter(([g,v])=>v.available>0||['Water','Log','Plank'].includes(g)).map(([g,v])=>card(g,`${v.available} / ${v.capacity}`)).join('');
+  $('#sumraw').textContent=JSON.stringify(s,null,2);
+  const a=await api('/query/status.alerts');if(a.status===200)$('#alerts').innerHTML='<table>'+a.body.result.groups.map(g=>`<tr><td>${esc(g.alert)}</td><td>${g.count}</td><td class="mu">${g.subjects.slice(0,5).map(x=>esc(x.template)).join(', ')}</td></tr>`).join('')+'</table>';}
+$('#refresh').onclick=dash;
+
+// ---------- ledger ----------
+async function ledger(){const q=new URLSearchParams();for(const[k,id]of[['kind','#lkind'],['tag','#ltag'],['text','#ltext'],['minImportance','#lmin']])if($(id).value)q.set(k,$(id).value);q.set('limit','200');
+  const r=await api('/ledger?'+q);if(r.status!==200){$('#lout').innerHTML=`<pre class="err">${esc(JSON.stringify(r.body,null,2))}</pre>`;return}const L=r.body.result;
+  $('#lout').innerHTML=`<p class="mu">${esc(L.settlement)} · ${L.total}/${L.cap} entries · ${L.pendingOutcomes} pending outcomes · ${esc(L.path)}</p><table><tr><th>when</th><th>kind</th><th>imp</th><th>title</th><th>expected → observed</th><th>outcome</th></tr>`+
+   L.entries.slice().reverse().map(e=>`<tr><td class="mu">c${e.cycle??'?'}d${e.day??'?'}</td><td>${esc(e.kind)}${e.pinned?' 📌':''}</td><td>${e.importance}</td><td><b>${esc(e.title)}</b><br><span class="mu">${esc(e.reasoning)}</span></td><td>${esc(e.expectedImpact)}<br><span class="mu">${esc(e.observedImpact)}</span></td><td class="${e.outcome==='failure'?'err':e.outcome==='success'?'ok':'mu'}">${esc(e.outcome)}<br><span class="mu">${esc(e.id)}</span></td></tr>`).join('')+'</table>';}
+$('#lload').onclick=ledger;
+$('#lessonsBtn').onclick=async()=>{const r=await api('/ledger/lessons');const L=r.body.result;$('#lout').innerHTML=`<p class="mu">${L.total}/${L.cap} lessons</p><table>`+L.lessons.map(l=>`<tr><td>${l.pinned?'📌':''}${l.importance}</td><td><b>${esc(l.title)}</b><br>${esc(l.lesson)}</td><td class="mu">×${l.timesConfirmed} ${esc(l.source)}</td></tr>`).join('')+'</table>';};
+$('#ladd').onclick=async()=>{let v;try{v=JSON.parse($('#lnew').value)}catch(e){$('#laddres').textContent=e.message;return}const s=CAPS.find(c=>c.name==='ledger.add');const errs=s?validate(v,s.input):[];
+  if(errs.length){$('#laddres').innerHTML='<span class="err">'+errs.map(e=>esc(e.message)).join('; ')+'</span>';return}
+  const r=await api('/ledger/entry',{method:'POST',body:JSON.stringify(v)});$('#laddres').innerHTML=`<span class="${r.status<300?'ok':'err'}">${esc(JSON.stringify(r.body.result||r.body.error))}</span>`;ledger();};
+
+// ---------- docs ----------
+function md(t){const lines=esc(t).split('\n');let h='',inC=false,inL=false;for(let l of lines){if(l.startsWith('```')){h+=inC?'</pre>':'<pre>';inC=!inC;continue}if(inC){h+=l+'\n';continue}
+  const il=x=>x.replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>');
+  if(/^\s*[-*] /.test(l)){if(!inL){h+='<ul>';inL=true}h+='<li>'+il(l.replace(/^\s*[-*] /,''))+'</li>';continue}if(inL){h+='</ul>';inL=false}
+  const m=l.match(/^(#{1,4}) (.*)/);if(m){h+=`<h${m[1].length}>${il(m[2])}</h${m[1].length}>`;continue}
+  if(l.startsWith('|')){h+='<div class="mu" style="font-family:monospace">'+il(l)+'</div>';continue}h+=l.trim()?'<p>'+il(l)+'</p>':'';}return h+(inL?'</ul>':'');}
+async function docs(){const r=await api('/ai');if(r.status!==200)return;const b=r.body;
+  $('#doclist').innerHTML=b.skills.map(s=>`<button data-d="skills/${s}">skill: ${s}</button>`).join('')+b.knowledge.map(s=>`<button data-d="knowledge/${s}">📖 ${s}</button>`).join('');
+  document.querySelectorAll('#doclist button').forEach(x=>x.onclick=async()=>{const h={};if($('#token').value)h['X-TimberMind-Token']=$('#token').value;const t=await (await fetch(P+'/ai/'+x.dataset.d,{headers:h})).text();$('#docview').innerHTML=md(t);});}
+
+async function events(){const r=await api('/events?since='+0+'&limit=200');if(r.status===200)$('#evout').textContent=r.body.result.events.slice().reverse().map(e=>`#${e.seq} ${e.ts} ${e.type} ${e.data?JSON.stringify(e.data):''}`).join('\n');}
+
+async function tick(){try{if(TAB==='dash')await dash();else if(TAB==='events')await events();else if(TAB==='caps'&&SEL&&SEL.kind==='query'&&$('#qauto')?.checked)await run();}catch(e){$('#conn').textContent='● offline';$('#conn').className='err'}}
+function schedule(){clearInterval(timer);const s=+$('#auto').value;if(s)timer=setInterval(tick,s*1000);}$('#auto').onchange=schedule;
+loadCaps().then(()=>docs());tick();schedule();
+</script></body></html>

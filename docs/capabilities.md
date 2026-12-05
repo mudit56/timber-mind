@@ -1,0 +1,133 @@
+# Capabilities
+
+> Generated from the live registry by `TM_WRITE_DOCS=docs/capabilities.md dotnet run --project tests/TimberMind.Tests`. In game, `GET /bridge/capabilities` is the source of truth (full JSON schemas + examples).
+
+**117 capabilities: 77 implemented, 40 specified but not yet implemented (return 501).**
+
+## Queries
+
+| name | status | tags | description | input fields |
+|---|---|---|---|---|
+| `building.get` | ✅ | core buildings | Everything curated about one building: construction, inventories, workplace, manufactory, consumer, power, storage, dwelling, water structure, automation, statuses. | **id** |
+| `buildings.list` | ✅ | core buildings | List buildings/block objects with id, template, coords, finished, paused, workers [assigned,desired,max], priorities, district and active statuses. | template, district, component, finished, paused, hasStatus, bbox, limit, offset, includePaths |
+| `characters.list` | ✅ | population | Beavers and bots: id, name, type, age, district, workplace, home, wellbeing, contaminated, critical needs. | district, type, filter, limit, offset |
+| `construction.sites` | ✅ | buildings | Unfinished construction sites with progress, priority and missing materials. | district |
+| `district.distribution` | ✅ | districts economy | Per-good import option (Disabled\|Auto\|Forced) and export threshold for a district. | **district**, goods |
+| `district.goodsBalance` | ✅ | core economy survival | Production and consumption per good recorded by the district (current sampling window) and net. | **district**, goods |
+| `district.stocks` | ✅ | economy | Stock per good within one district. | **district**, goods |
+| `districts.list` | ✅ | core districts | Districts: id, name, center coords, population, wellbeing, connected districts, default worker type. |  |
+| `entity.components` | ✅ | generic | Reflection dump of an entity's components and their readable public properties. Fallback for anything not covered by curated queries. | **id**, components |
+| `enums` | ✅ | specs | Allowed enum values used by actions. |  |
+| `events` | ✅ | core | Recent game events (hazard start/end, cycle/day start, game over, entity created/deleted). | since, limit |
+| `faction` | ✅ | core | Current faction id and name (Folktails / IronTeeth). |  |
+| `game.speed` | ✅ | core | Current game speed (0 paused, 1, 2, 3). |  |
+| `game.time` | ✅ | core | Cycle, cycle day, day number, day progress, working hours. |  |
+| `housing` | ✅ | population | Dwellings with occupants and slots, plus totals. | district |
+| `ledger.get` | ✅ | ledger | One ledger entry with full snapshot. | **id**, settlement |
+| `ledger.list` | ✅ | core ai ledger | Filter this settlement's ledger (newest last). pendingOutcomes counts decisions still awaiting an observed outcome. | kind, tag, minImportance, since, outcome, text, limit, snapshots, settlement |
+| `ledger.settlements` | ✅ | ledger | All settlements that have a ledger, with entry and game-over counts. |  |
+| `lessons.list` | ✅ | core ai ledger | Cross-game lessons, pinned and most important first. READ BEFORE PLAYING and after any game over. | tag, minImportance, limit |
+| `manufactories` | ✅ | economy buildings | Production buildings with current recipe, available recipes, progress, workers working, statuses. | district |
+| `map.info` | ✅ | map | Map size. |  |
+| `placement.check` | ✅ | build | Validate placements without building (same as place with dryRun). | **template**, **placements**, unlock |
+| `population.summary` | ✅ | population | Adults, children, bots, beds, jobs, contamination (global). |  |
+| `power.networks` | ✅ | power | Mechanical power networks: supply, demand, surplus, batteries, efficiency, member ids. |  |
+| `science` | ✅ | core | Science points. |  |
+| `science.tree` | ✅ | science | Locked/unlocked buildings with science cost and whether affordable now; worker-type (bot) unlocks. |  |
+| `specs.goods` | ✅ | specs economy | All goods in this faction: id, name, type, group, weight, and which need they satisfy (Hunger/Thirst/...). |  |
+| `specs.plantables` | ✅ | specs nature | Plantable crops/trees with resource group and plant time. |  |
+| `specs.recipes` | ✅ | specs economy | Every recipe: id, hours per cycle, ingredients, products, science, fuel. |  |
+| `specs.templates` | ✅ | core specs build | Everything you can place: template name (use in place), tool group, size, build cost, science cost, unlocked, workers, dwelling slots, recipes. | group, unlockedOnly, search |
+| `status.alerts` | ✅ | core ai alerts | All active status icons grouped by text (no power, lacks resources, unconnected, flooded, no workers, ...), with subjects. | district |
+| `stocks.global` | ✅ | core economy | Global stock per good: available, all, capacity, fillRate, underProcessing. | goods |
+| `storage` | ✅ | economy buildings | Stockpiles/warehouses/tanks with allowed good, amount, capacity and mode (accept\|empty\|obtain\|supply). | district, good |
+| `summary` | ✅ | core ai | One-call colony overview: time, weather & hazard countdown, science, population, wellbeing, key stocks, food/water days-left forecast, alerts. Start every decision loop here. | district |
+| `survival.forecast` | ✅ | core ai survival | Food & water days-left vs. hazard length, with stock targets for the coming hazard. | district |
+| `water.structures` | ✅ | water | Floodgates, valves, pumps, regulators with their settings. | bbox |
+| `weather.current` | ✅ | core weather | Temperate/hazard durations, current hazard type (Drought\|Badtide), days until hazard and until it ends. |  |
+| `weather.history` | ✅ | weather | Hazard streak and counts per hazard type. |  |
+| `wellbeing` | ✅ | population | Average well-being (global or district). | district |
+| `wind` | ✅ | power | Wind strength (0..1) and direction. |  |
+| `workplaces` | ✅ | population buildings | All workplaces with assigned/desired/max workers, worker type, priority, paused. | district, understaffed |
+| `automation.list` | ⏳ stub | automation | Levers, sensors, logic gates |  |
+| `character.get` | ⏳ stub | population | One beaver/bot in detail (needs, age, activity) |  |
+| `connectivity` | ⏳ stub | buildings | Road reachability between buildings |  |
+| `consumers` | ⏳ stub | buildings | Good-consuming buildings (attractions, fuel users) |  |
+| `district.goodHistory` | ⏳ stub | economy | Stock history samples for a good |  |
+| `district.migration` | ⏳ stub | districts | Migration rules per district |  |
+| `district.populationBalance` | ⏳ stub | districts | Births/deaths/bots per district |  |
+| `entity.at` | ⏳ stub | map | Entities at a map cell |  |
+| `map.region` | ⏳ stub | map water | Terrain/water/contamination/moisture grid for a rectangle |  |
+| `nature.list` | ⏳ stub | nature | Trees, bushes, crops with growth/dying state |  |
+| `notifications` | ⏳ stub | alerts | In-game notification log |  |
+| `placement.suggest` | ⏳ stub | build | Ranked valid placements in an area |  |
+| `planting.areas` | ⏳ stub | nature | Marked planting cells and cutting area |  |
+| `specs.needs` | ⏳ stub | specs | Need specs (hunger, thirst, sleep, ...) |  |
+| `water.flow` | ⏳ stub | water | Water flow per column |  |
+| `water.gauges` | ⏳ stub | water | Stream gauges and water sensors |  |
+| `water.sources` | ⏳ stub | water | Water and badwater sources with strength |  |
+| `wonders` | ⏳ stub | buildings | Wonders and activation state |  |
+| `ziplines` | ⏳ stub | buildings | Zipline towers and connections |  |
+
+## Actions
+
+| name | status | tags | description | input fields |
+|---|---|---|---|---|
+| `building.rename` | ✅ · dry-run | buildings | Rename an entity (district, beaver, building with a name). | **id**, **name** |
+| `building.setBuildPriority` | ✅ · dry-run | core build | Construction priority of sites (VeryLow..VeryHigh). | **priority**, id, ids |
+| `building.setHaulPriority` | ✅ · dry-run | buildings | Haulers prioritize delivering to/from this building. | **prioritized**, id, ids |
+| `building.setPaused` | ✅ · dry-run | core buildings | Pause or resume buildings (frees/reassigns workers, stops consumption). | **paused**, id, ids |
+| `building.setWorkers` | ✅ · dry-run | core population | Set desired workers (0..max) like pressing +/- in the workplace panel. | **desired**, id, ids |
+| `building.setWorkerType` | ✅ · dry-run | population | Beaver or Bot workers for a workplace (bot type may need unlocking). | **workerType**, id, ids |
+| `building.setWorkPriority` | ✅ · dry-run | core buildings population | Workplace priority: who gets workers first (VeryLow..VeryHigh). | **priority**, id, ids |
+| `clutch.setMode` | ✅ · dry-run | power | Clutch: Engaged \| Disengaged \| Automated (cut power to a part of the network). | **mode**, id, ids |
+| `construction.setDeliveryEnabled` | ✅ · dry-run | build | Allow/stop material delivery and building on a construction site (the site's pause button). | **enabled**, id, ids |
+| `delete` | ✅ · dry-run | core build | Delete/deconstruct buildings or cancel construction sites (like the delete tool). Respects deletion blockers. | id, ids |
+| `demolish.mark` | ✅ · dry-run | nature build | Mark (value=true) or unmark ruins/natural resources for demolition. | **value**, id, ids |
+| `distribution.setDistrict` | ✅ · dry-run | districts | Set import option / export threshold for all goods of a district, or reset to defaults. | **district**, importOption, exportThreshold, reset |
+| `distribution.setGood` | ✅ · dry-run | districts economy | Per-district per-good import option (Disabled\|Auto\|Forced) and export threshold (0..1 fill). | **district**, **good**, importOption, exportThreshold |
+| `district.setDefaultWorkerType` | ✅ · dry-run | districts | Default worker type for new workplaces in a district. | **district**, **workerType** |
+| `entity.invoke` | ✅ dev-only · dry-run | generic dev | DEV/fallback: invoke a public method on a component (e.g. Floodgate.ToggleSynchronization [true]). Requires allowDev=true in config.json. | **id**, **component**, **method**, args |
+| `farmhouse.setPrioritizePlanting` | ✅ · dry-run | nature food | Farmhouse prioritizes planting over harvesting. | **value**, id, ids |
+| `fillValve.set` | ✅ · dry-run | water | Fill valve target height / enabled / automation / sync. | targetHeight, targetEnabled, automationTargetHeight, automationEnabled, synchronize, id, ids |
+| `floodgate.set` | ✅ · dry-run | core water | Set floodgate height (and automation height / sync). Key tool for holding water before droughts and blocking badtide. | height, automationHeight, synchronize, id, ids |
+| `forester.setReplantDead` | ✅ · dry-run | nature | Forester replants dead trees. | **value**, id, ids |
+| `gate.setMode` | ✅ · dry-run | automation | Path gate: open \| closed \| automated. | **mode**, id, ids |
+| `ledger.add` | ✅ | core ai ledger | Record a decision/observation/outcome/game-over with reasoning, snapshot and expected impact. Returns the entry id for a later ledger.update with the observed outcome. | **kind**, **title**, reasoning, expectedImpact, actions, snapshot, observedImpact, outcome, importance, pinned, tags, lesson |
+| `ledger.update` | ✅ | core ai ledger | Fill in observed impact and outcome (success\|partial\|failure) for an earlier entry; optionally promote to a lesson. | **id**, observedImpact, outcome, importance, pinned, tags, reasoning, snapshot, lesson |
+| `lessons.add` | ✅ | ai ledger | Add a cross-game lesson (deduplicated by title; repeats raise timesConfirmed and importance). | **title**, **lesson**, source, evidence, tags, importance, pinned |
+| `lever.set` | ✅ · dry-run | automation | Switch a lever on/off, spring return, pinned. | on, springReturn, pinned, id, ids |
+| `manufactory.setRecipe` | ✅ · dry-run | core economy | Choose what a production building makes. | recipe, id, ids |
+| `place` | ✅ · dry-run | core build | Place buildings/paths/dams/etc. exactly like the build tool (same validation). Each placement is checked; invalid ones report the game's reason. dryRun=true validates only. | **template**, **placements**, unlock |
+| `planting.mark` | ✅ · dry-run | nature food core | Mark cells for planting a crop/tree (farmers/foresters plant there) or clear marks. Invalid cells are skipped exactly like the planting tool. | plantable, **mark**, coords, bbox, z |
+| `pump.set` | ✅ · dry-run | water | Water mover/pump flow rate and which water (clean/contaminated) it moves. | flowRate, clean, contaminated, id, ids |
+| `regulator.setMode` | ✅ · dry-run | water | Water source regulator (badwater/water source cap): open \| closed \| automated. | **mode**, id, ids |
+| `speed.set` | ✅ · dry-run | core | Game speed 0..3 (0 = pause). Pause while thinking about big changes. | **speed** |
+| `stockpile.setGood` | ✅ · dry-run | economy | Which good a single-good storage (warehouse, pile, tank) holds. | good, id, ids |
+| `stockpile.setMode` | ✅ · dry-run | economy | Storage mode: accept (normal), empty, obtain (pull from others), supply (push to others). | **mode**, id, ids |
+| `treeCutting.mark` | ✅ · dry-run | nature core | Mark/unmark cells as tree-cutting area (lumberjacks only cut inside). | **mark**, coords, bbox, z |
+| `unlock.building` | ✅ · dry-run | science | Spend science to unlock a building (like clicking a locked tool). | **template** |
+| `unlock.workerType` | ✅ · dry-run | science | Spend science to allow a worker type (usually Bot) in a workplace template. | **template**, **workerType** |
+| `workingHours.set` | ✅ · dry-run | population | Working hours per day. More hours = more output but less rest/wellbeing. | **hours** |
+| `automation.connect` | ⏳ stub | automation | Wire an automatable input to a transmitter |  |
+| `automation.reset` | ⏳ stub | automation | Reset an automation partition |  |
+| `building.copySettings` | ⏳ stub | buildings | Copy settings from one building to others |  |
+| `cosmetic.set` | ⏳ stub | cosmetic | Lights, decals, fireworks, speakers |  |
+| `dynamite.trigger` | ⏳ stub | build | Detonate dynamite |  |
+| `game.save` | ⏳ stub | core | Save the game |  |
+| `gathering.prioritize` | ⏳ stub | nature | Gatherer preferred resource |  |
+| `generator.set` | ⏳ stub | power | Adjustable generator strength / flip rotation |  |
+| `httpAdapter.configure` | ⏳ stub | automation | HTTP adapter webhook config |  |
+| `migration.move` | ⏳ stub | districts | Move population between districts |  |
+| `migration.setRule` | ⏳ stub | districts | District migration minimum/allow flags |  |
+| `placeLine` | ⏳ stub | build | Place along a line like drag tools |  |
+| `placeRect` | ⏳ stub | build | Place a rectangle like drag tools |  |
+| `planting.prioritize` | ⏳ stub | nature | Farm/forester preferred plantable |  |
+| `recoveredGoods.delete` | ⏳ stub | build | Delete a recovered goods stack |  |
+| `sensor.configure` | ⏳ stub | automation | Configure sensors / logic (modes, thresholds) |  |
+| `streamGauge.reset` | ⏳ stub | water | Reset stream gauge highest level |  |
+| `throttlingValve.set` | ⏳ stub | water | Throttling valve outflow limit / reaction speed |  |
+| `wonder.activate` | ⏳ stub | buildings | Activate a wonder |  |
+| `zipline.connect` | ⏳ stub | build | Connect zipline towers |  |
+| `zipline.disconnect` | ⏳ stub | build | Disconnect zipline towers |  |
+

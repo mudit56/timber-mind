@@ -1,0 +1,29 @@
+# API usage cheatsheet
+> Endpoints, request shapes, errors and common recipes for the Timber Mind HTTP API.
+
+Base: `http://localhost:8080/bridge` (the port is the game's HTTP API port). Send `Content-Type: application/json` on every POST. If `config.json` sets a token, send `X-TimberMind-Token`.
+
+| purpose | call |
+|---|---|
+| index for AI | `GET /ai` |
+| capabilities with schemas | `GET /ai/capabilities?kind=action&tag=water&implemented=true` |
+| run a query | `GET /query/{name}?a=1&b=x` or `POST /query/{name} {json}` |
+| run an action | `POST /action/{name}[?dryRun=true] {json}` |
+| many steps | `POST /batch {"items":[{"kind":"action","name":"...","args":{}}],"stopOnError":true,"dryRun":false}` |
+| events | `GET /events?since=<seq>` |
+| ledger | `GET /ledger?kind=&tag=&outcome=&minImportance=&since=&text=&limit=`, `POST /ledger/entry`, `PATCH /ledger/entry/{id}`, `GET/POST /ledger/lessons`, `GET /ledger/settlements` |
+| docs | `GET /ai/skills/{name}`, `GET /ai/knowledge/{name}` (markdown; `?format=json`) |
+| project the result | `?fields=a,b.c` on queries |
+
+Response: `{"ok":true,"dryRun":false,"result":...}`. Error: `{"ok":false,"error":{"status","code","message","details"}}`.
+Codes: `unknown_field`, `type_mismatch`, `bad_enum`, `out_of_range`, `missing_field`, `bad_id` (400); `not_found` (404); `wrong_entity`, `locked`, `invalid_state`, `not_enough_science` (409); `not_implemented` (501); `timeout` (504, main thread busy or game in a menu); `game_exception` (500).
+
+Validation is strict. Unknown fields are rejected. Enums are case-sensitive (`Priority`: VeryLow, Low, Normal, High, VeryHigh). Entity ids are GUIDs.
+
+## Recipes
+- **Find what to build:** `GET /query/specs.templates?unlockedOnly=true`. Then `POST /action/place?dryRun=true` with `{template, placements:[{x,y,z,orientation:"Cw0"}]}`. Fix invalid placements using the `reason`, then place for real.
+- **Bulk settings:** most entity actions take `ids:[...]`, e.g. `building.setPaused {ids:[...],paused:true}`.
+- **Workers:** `workplaces?understaffed=true`, then `building.setWorkers {id, desired}` and `building.setWorkPriority {ids, priority:"VeryHigh"}`.
+- **Water control:** `water.structures`, then `floodgate.set {ids, height}` (0..maxHeight, steps of 0.05) and `pump.set {id, clean:true, contaminated:false}`.
+- **Farming:** `planting.mark {plantable:"Carrot", bbox:[x0,y0,x1,y1], z, mark:true}`. Trees: `treeCutting.mark {bbox, z, mark:true}`.
+- **Fallback:** `entity.components {id}` reads every component property. `entity.invoke` (only with `allowDev:true`) calls any simple component method.

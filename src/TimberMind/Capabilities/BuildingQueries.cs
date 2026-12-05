@@ -1,0 +1,241 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Mudit.TimberMind.Core;
+using Timberborn.BaseComponentSystem;
+using Timberborn.BlockSystem;
+using Timberborn.Buildings;
+using Timberborn.BuilderPrioritySystem;
+using Timberborn.ConstructionSites;
+using Timberborn.DwellingSystem;
+using Timberborn.EntitySystem;
+using Timberborn.GameDistricts;
+using Timberborn.GoodConsumingBuildingSystem;
+using Timberborn.Goods;
+using Timberborn.Hauling;
+using Timberborn.InventorySystem;
+using Timberborn.MechanicalSystem;
+using Timberborn.StatusSystem;
+using Timberborn.StockpilePrioritySystem;
+using Timberborn.Stockpiles;
+using Timberborn.WaterBuildings;
+using Timberborn.WorkSystem;
+using Timberborn.Workshops;
+using Timberborn.Characters;
+using Timberborn.PowerManagement;
+using Timberborn.Forestry;
+using Timberborn.Fields;
+using Timberborn.WaterSourceSystem;
+using Timberborn.AutomationBuildings;
+using Timberborn.Demolishing;
+
+namespace Mudit.TimberMind.Capabilities {
+  public static class Bld {
+    public static bool IsBuilding(EntityComponent e) => e.GetComponent<BlockObject>() && (e.GetComponent<Building>() || e.GetComponent<BlockObject>());
+    public static List<string> Statuses(BaseComponent e) {
+      var s = e.GetComponent<StatusSubject>(); if (!s) return new List<string>();
+      return s.ActiveStatuses.Where(x => x.IsActive).Select(x => x.StatusDescription).Where(x => !string.IsNullOrEmpty(x)).ToList();
+    }
+    public static bool Finished(BaseComponent e) { var b = e.GetComponent<BlockObject>(); return b && b.IsFinished; }
+    public static object Brief(EntityComponent e) {
+      var b = e.GetComponent<BlockObject>(); var w = e.GetComponent<Workplace>(); var p = e.GetComponent<Timberborn.Buildings.PausableBuilding>();
+      var bp = e.GetComponent<BuilderPrioritizable>(); var wp = e.GetComponent<WorkplacePriority>();
+      return new {
+        id = BridgeContext.Id(e), template = BridgeContext.TemplateName(e), name = BridgeContext.DisplayName(e),
+        coords = b ? b.Coordinates : (UnityEngine.Vector3Int?)null, orientation = b ? b.Orientation.ToString() : null,
+        finished = b && b.IsFinished, paused = p ? p.Paused : (bool?)null,
+        workers = w ? new[] { w.NumberOfAssignedWorkers, w.DesiredWorkers, w.MaxWorkers } : null,
+        buildPriority = bp && !(b && b.IsFinished) ? bp.Priority.ToString() : null,
+        workPriority = wp ? wp.Priority.ToString() : null,
+        district = GameState.DistrictOf(e), statuses = Statuses(e)
+      };
+    }
+    public static IEnumerable<EntityComponent> Buildings(BridgeContext c) => c.Entities().Where(e => e.GetComponent<BlockObject>() && !e.GetComponent<Character>());
+    public static object Inv(Inventory i) => new { name = i.ComponentName, capacity = i.Capacity, total = i.TotalAmountInStock, stock = i.Stock.Select(g => new { good = g.GoodId, amount = g.Amount }).ToList(), inputs = L(i.InputGoods), outputs = L(i.OutputGoods), unwanted = i.HasUnwantedStock };
+    static List<string> L(Timberborn.Common.ReadOnlyHashSet<string> s) { var l = new List<string>(); foreach (var x in s) l.Add(x); return l; }
+    public static bool InBox(BlockObject b, int[] box) => box == null || box.Length < 4 || (b.Coordinates.x >= box[0] && b.Coordinates.y >= box[1] && b.Coordinates.x <= box[2] && b.Coordinates.y <= box[3]);
+  }
+
+  public class BuildingsListQ : Query<BuildingsListQ.In> {
+    public class In {
+      [Doc("exact template name (e.g. LumberjackFlag.Folktails) or substring")] public string Template { get; set; }
+      [EntityId] public string District { get; set; }
+      [Doc("only entities with this component type name, e.g. Workplace, Manufactory, Floodgate, Stockpile, Dwelling")] public string Component { get; set; }
+      public bool? Finished { get; set; } public bool? Paused { get; set; }
+      [Doc("only entities with at least one active status (blocker)")] public bool? HasStatus { get; set; }
+      [Doc("[x0,y0,x1,y1]")] public int[] Bbox { get; set; }
+      [Bounds(1, 2000)] public int? Limit { get; set; } [Bounds(0, 100000)] public int? Offset { get; set; }
+      [Doc("include paths, levees, dams and other plain blocks (default false)")] public bool? IncludePaths { get; set; }
+    }
+    public override string Name => "buildings.list"; public override string Cost => "medium";
+    public override string Description => "List buildings/block objects with id, template, coords, finished, paused, workers [assigned,desired,max], priorities, district and active statuses.";
+    public override string[] Tags => new[] { "core", "buildings" };
+    protected override object Get(In a, BridgeContext c) {
+      var q = Bld.Buildings(c);
+      if (a.IncludePaths != true) q = q.Where(e => e.GetComponent<Building>() || e.GetComponent<Timberborn.GameDistricts.DistrictCenter>());
+      if (!string.IsNullOrEmpty(a.Template)) q = q.Where(e => { var t = BridgeContext.TemplateName(e) ?? ""; return t == a.Template || t.IndexOf(a.Template, StringComparison.OrdinalIgnoreCase) >= 0; });
+      if (!string.IsNullOrEmpty(a.Component)) q = q.Where(e => e.AllComponents.Any(x => x.GetType().Name == a.Component));
+      if (!string.IsNullOrEmpty(a.District)) q = q.Where(e => GameState.DistrictOf(e) == a.District);
+      if (a.Finished.HasValue) q = q.Where(e => Bld.Finished(e) == a.Finished.Value);
+      if (a.Paused.HasValue) q = q.Where(e => { var p = e.GetComponent<Timberborn.Buildings.PausableBuilding>(); return p && p.Paused == a.Paused.Value; });
+      if (a.HasStatus == true) q = q.Where(e => Bld.Statuses(e).Count > 0);
+      if (a.Bbox != null) q = q.Where(e => Bld.InBox(e.GetComponent<BlockObject>(), a.Bbox));
+      var all = q.ToList();
+      var items = all.Skip(a.Offset ?? 0).Take(a.Limit ?? 300).Select(Bld.Brief).ToList();
+      return new { total = all.Count, returned = items.Count, byTemplate = all.GroupBy(e => BridgeContext.TemplateName(e)).ToDictionary(g => g.Key ?? "?", g => g.Count()), items };
+    }
+  }
+
+  public class IdArg { [Req, EntityId] public string Id { get; set; } }
+
+  public class BuildingGetQ : Query<IdArg> {
+    public override string Name => "building.get"; public override string Cost => "medium";
+    public override string Description => "Everything curated about one building: construction, inventories, workplace, manufactory, consumer, power, storage, dwelling, water structure, automation, statuses.";
+    public override string[] Tags => new[] { "core", "buildings" };
+    protected override object Get(IdArg a, BridgeContext c) {
+      var e = c.Entity(a.Id); var d = new Dictionary<string, object> { ["brief"] = Bld.Brief(e) };
+      var bo = e.GetComponent<BlockObject>(); if (bo) d["placement"] = new { coords = bo.Coordinates, orientation = bo.Orientation.ToString(), flipped = bo.FlipMode.IsFlipped, canDelete = bo.CanDelete() };
+      var cs = e.GetComponent<ConstructionSite>(); if (cs && bo && !bo.IsFinished) {
+        var rem = new SortedSet<GoodAmount>(); try { cs.RemainingRequiredGoods(rem); } catch { }
+        d["construction"] = new { progress = Json.R(cs.BuildTimeProgress), hours = Json.R(cs.BuildTimeProgressInHours, 2), missing = rem.Select(g => new { good = g.GoodId, amount = g.Amount }).ToList(), inventory = Bld.Inv(cs.Inventory) };
+      }
+      var invs = new List<Inventory>(); e.GetComponents(invs); if (invs.Count > 0) d["inventories"] = invs.Where(i => i.Enabled).Select(Bld.Inv).ToList();
+      var w = e.GetComponent<Workplace>(); if (w) {
+        var wt = e.GetComponent<WorkplaceWorkerType>(); var ws = e.GetComponent<Workshop>();
+        d["workplace"] = new { assigned = w.NumberOfAssignedWorkers, desired = w.DesiredWorkers, max = w.MaxWorkers, workerType = wt ? wt.WorkerType : null, working = ws ? ws.NumberOfWorkersWorking : (int?)null,
+          workers = w.AssignedWorkers.Select(x => BridgeContext.Ref(x)).ToList(), priority = e.GetComponent<WorkplacePriority>()?.Priority.ToString() };
+      }
+      var m = e.GetComponent<Manufactory>(); if (m) d["manufactory"] = new { recipe = m.CurrentRecipe?.Id, recipes = m.ProductionRecipes.Select(r => r.Id).ToList(), progress = Json.R(m.ProductionProgress), fuel = Json.R(m.FuelRemaining) };
+      var gc = e.GetComponent<GoodConsumingBuilding>(); if (gc) d["consumer"] = new { consuming = gc.IsConsuming, paused = gc.ConsumptionPaused, canUse = gc.CanUse, goods = gc.ConsumedGoods.Select(x => x.ToString()).ToList() };
+      var mn = e.GetComponent<MechanicalNode>(); if (mn) d["power"] = new { generator = mn.IsGenerator, consumer = mn.IsConsumer, battery = mn.IsBattery, output = mn.Actuals?.PowerOutput, input = mn.Actuals?.PowerInput, powered = mn.Powered, efficiency = Json.R(mn.PowerEfficiency),
+        network = mn.Graph != null ? new { supply = mn.Graph.PowerSupply, demand = mn.Graph.PowerDemand, batteryCharge = mn.Graph.BatteryCharge, batteryCapacity = mn.Graph.BatteryCapacity } : null };
+      var cl = e.GetComponent<Clutch>(); if (cl) d["clutch"] = new { mode = cl.Mode.ToString(), engaged = cl.IsEngaged };
+      var sp = e.GetComponent<Stockpile>(); if (sp) {
+        var sga = e.GetComponent<SingleGoodAllower>(); var pr = e.GetComponent<StockpilePriority>();
+        d["stockpile"] = new { maxCapacity = sp.MaxCapacity, goodType = sp.WhitelistedGoodType, good = sga ? sga.AllowedGood : null,
+          mode = pr ? (pr.IsEmptyActive ? "empty" : pr.IsObtainActive ? "obtain" : pr.IsSupplyActive ? "supply" : "accept") : null, total = sp.Inventory?.TotalAmountInStock };
+      }
+      var dw = e.GetComponent<Dwelling>(); if (dw) d["dwelling"] = new { adults = dw.NumberOfAdultDwellers, adultSlots = dw.AdultSlots, children = dw.NumberOfChildDwellers, childSlots = dw.ChildSlots, max = dw.MaxBeavers };
+      var fg = e.GetComponent<Floodgate>(); if (fg) d["floodgate"] = new { height = Json.R(fg.Height, 2), maxHeight = fg.MaxHeight, automationHeight = Json.R(fg.AutomationHeight, 2), synchronized = fg.IsSynchronized, automated = fg.IsAutomated };
+      var fv = e.GetComponent<FillValve>(); if (fv) d["fillValve"] = new { targetEnabled = fv.TargetHeightEnabled, targetHeight = Json.R(fv.TargetHeight, 2), automationEnabled = fv.AutomationTargetHeightEnabled, automationTargetHeight = Json.R(fv.AutomationTargetHeight, 2), actualHeight = Json.R(fv.ActualHeight, 2), maxTargetHeight = fv.MaxTargetHeight, synchronized = fv.IsSynchronized };
+      var tv = e.GetComponent<ThrottlingValve>(); if (tv) d["throttlingValve"] = new { outflowEnabled = tv.OutflowLimitEnabled, outflowLimit = Json.R(tv.OutflowLimit, 2), automationEnabled = tv.AutomationOutflowLimitEnabled, automationOutflowLimit = Json.R(tv.AutomationOutflowLimit, 2), reactionSpeed = Json.R(tv.ReactionSpeed, 2), max = tv.MaxOutflowLimit, step = tv.OutflowLimitStep, synchronized = tv.IsSynchronized };
+      var wm = e.GetComponent<WaterMover>(); if (wm) d["pump"] = new { flowRate = Json.R(wm.FlowRate, 2), maxFlowRate = Json.R(wm.MaxFlowRate, 2), effective = Json.R(wm.EffectiveFlowRate, 2), clean = wm.CleanWaterMovement, contaminated = wm.ContaminatedWaterMovement };
+      var rg = e.GetComponent<WaterSourceRegulator>(); if (rg) d["regulator"] = new { open = rg.IsOpen, mode = rg.OpenMode ? "open" : rg.ClosedMode ? "closed" : "automated" };
+      var gt = e.GetComponent<Gate>(); if (gt) d["gate"] = new { mode = gt.OpenMode ? "open" : gt.ClosedMode ? "closed" : "automated", conflict = gt.IsConflict };
+      var lv = e.GetComponent<Lever>(); if (lv) d["lever"] = new { on = lv.IsOn, springReturn = lv.IsSpringReturn, pinned = lv.IsPinned, name = lv.LeverName };
+      var fo = e.GetComponent<Forester>(); if (fo) d["forester"] = new { replantDeadTrees = fo.ReplantDeadTrees };
+      var fh = e.GetComponent<FarmHouse>(); if (fh) d["farmhouse"] = new { plantingPrioritized = fh.PlantingPrioritized };
+      var hp = e.GetComponent<HaulPrioritizable>(); if (hp) d["haulPrioritized"] = hp.Prioritized;
+      var dm = e.GetComponent<Demolishable>(); if (dm) d["demolishable"] = new { marked = dm.IsMarked };
+      d["components"] = e.AllComponents.Select(x => x.GetType().Name).Distinct().OrderBy(x => x).ToList();
+      return d;
+    }
+  }
+
+  public class AlertsQ : Query<DistrictArg> {
+    public override string Name => "status.alerts";
+    public override string Description => "All active status icons grouped by text (no power, lacks resources, unconnected, flooded, no workers, ...), with subjects.";
+    public override string[] Tags => new[] { "core", "ai", "alerts" };
+    public static List<(string text, EntityComponent e)> Collect(BridgeContext c, DistrictCenter dc) {
+      var did = dc ? BridgeContext.Id(dc) : null; var list = new List<(string, EntityComponent)>();
+      foreach (var e in c.Entities()) {
+        var s = e.GetComponent<StatusSubject>(); if (!s) continue;
+        foreach (var st in s.ActiveStatuses) if (st.IsActive && !string.IsNullOrEmpty(st.StatusDescription)) {
+          if (did != null && GameState.DistrictOf(e) != did) continue; list.Add((st.StatusDescription, e)); }
+      }
+      return list;
+    }
+    protected override object Get(DistrictArg a, BridgeContext c) {
+      var l = Collect(c, GameState.District(c, a.District));
+      return new { total = l.Count, groups = l.GroupBy(x => x.text).OrderByDescending(g => g.Count()).Select(g => new { alert = g.Key, count = g.Count(), subjects = g.Take(25).Select(x => new { id = BridgeContext.Id(x.e), template = BridgeContext.TemplateName(x.e), coords = BridgeContext.Coords(x.e) }).ToList() }).ToList() };
+    }
+  }
+
+  public class PowerQ : Query<NoInput> {
+    public override string Name => "power.networks"; public override string Cost => "medium";
+    public override string Description => "Mechanical power networks: supply, demand, surplus, batteries, efficiency, member ids.";
+    public override string[] Tags => new[] { "power" };
+    public static List<MechanicalGraph> Graphs(BridgeContext c) {
+      var set = new HashSet<MechanicalGraph>();
+      foreach (var e in c.Entities()) { var n = e.GetComponent<MechanicalNode>(); if (n && n.Graph != null) set.Add(n.Graph); }
+      return set.ToList();
+    }
+    protected override object Get(NoInput a, BridgeContext c) => Graphs(c).Select((g, i) => new {
+      index = i, supply = g.PowerSupply, demand = g.PowerDemand, surplus = g.PowerSurplus, batteryCharge = g.BatteryCharge, batteryCapacity = g.BatteryCapacity,
+      efficiency = Json.R(g.PowerEfficiency), generators = g.Generators.Select(n => BridgeContext.Id(n)).ToList(),
+      consumers = g.Nodes.Where(n => n.IsConsumer).Select(n => BridgeContext.Ref(n)).ToList()
+    }).ToList();
+  }
+
+  public class WorkplacesQ : Query<WorkplacesQ.In> {
+    public class In { [EntityId] public string District { get; set; } public bool? Understaffed { get; set; } }
+    public override string Name => "workplaces"; public override string Cost => "medium";
+    public override string Description => "All workplaces with assigned/desired/max workers, worker type, priority, paused.";
+    public override string[] Tags => new[] { "population", "buildings" };
+    protected override object Get(In a, BridgeContext c) => c.Entities().Where(e => e.GetComponent<Workplace>() && Bld.Finished(e))
+      .Where(e => a.District == null || GameState.DistrictOf(e) == a.District)
+      .Select(e => (e, w: e.GetComponent<Workplace>())).Where(x => a.Understaffed != true || x.w.NumberOfAssignedWorkers < x.w.DesiredWorkers)
+      .Select(x => new { id = BridgeContext.Id(x.e), template = BridgeContext.TemplateName(x.e), assigned = x.w.NumberOfAssignedWorkers, desired = x.w.DesiredWorkers, max = x.w.MaxWorkers,
+        workerType = x.e.GetComponent<WorkplaceWorkerType>()?.WorkerType, priority = x.e.GetComponent<WorkplacePriority>()?.Priority.ToString(), paused = x.e.GetComponent<Timberborn.Buildings.PausableBuilding>()?.Paused }).ToList();
+  }
+
+  public class HousingQ : Query<DistrictArg> {
+    public override string Name => "housing"; public override string Description => "Dwellings with occupants and slots, plus totals.";
+    public override string[] Tags => new[] { "population" };
+    protected override object Get(DistrictArg a, BridgeContext c) {
+      var l = c.Entities().Where(e => e.GetComponent<Dwelling>() && Bld.Finished(e) && (a.District == null || GameState.DistrictOf(e) == a.District)).Select(e => (e, d: e.GetComponent<Dwelling>())).ToList();
+      return new { totals = new { adults = l.Sum(x => x.d.NumberOfAdultDwellers), adultSlots = l.Sum(x => x.d.AdultSlots), children = l.Sum(x => x.d.NumberOfChildDwellers), childSlots = l.Sum(x => x.d.ChildSlots) },
+        items = l.Select(x => new { id = BridgeContext.Id(x.e), template = BridgeContext.TemplateName(x.e), adults = x.d.NumberOfAdultDwellers, adultSlots = x.d.AdultSlots, children = x.d.NumberOfChildDwellers, childSlots = x.d.ChildSlots }).ToList() };
+    }
+  }
+
+  public class ConstructionQ : Query<DistrictArg> {
+    public override string Name => "construction.sites"; public override string Cost => "medium";
+    public override string Description => "Unfinished construction sites with progress, priority and missing materials.";
+    public override string[] Tags => new[] { "buildings" };
+    protected override object Get(DistrictArg a, BridgeContext c) => c.Entities().Where(e => { var b = e.GetComponent<BlockObject>(); return b && b.IsUnfinished && e.GetComponent<ConstructionSite>(); })
+      .Where(e => a.District == null || GameState.DistrictOf(e) == a.District).Select(e => {
+        var cs = e.GetComponent<ConstructionSite>(); var rem = new SortedSet<GoodAmount>(); try { cs.RemainingRequiredGoods(rem); } catch { }
+        return new { id = BridgeContext.Id(e), template = BridgeContext.TemplateName(e), coords = BridgeContext.Coords(e), progress = Json.R(cs.BuildTimeProgress), priority = e.GetComponent<BuilderPrioritizable>()?.Priority.ToString(),
+          missing = rem.Select(g => new { good = g.GoodId, amount = g.Amount }).ToList(), statuses = Bld.Statuses(e) };
+      }).ToList();
+  }
+
+  public class StorageQ : Query<StorageQ.In> {
+    public class In { [EntityId] public string District { get; set; } public string Good { get; set; } }
+    public override string Name => "storage"; public override string Cost => "medium";
+    public override string Description => "Stockpiles/warehouses/tanks with allowed good, amount, capacity and mode (accept|empty|obtain|supply).";
+    public override string[] Tags => new[] { "economy", "buildings" };
+    protected override object Get(In a, BridgeContext c) => c.Entities().Where(e => e.GetComponent<Stockpile>() && Bld.Finished(e) && (a.District == null || GameState.DistrictOf(e) == a.District)).Select(e => {
+      var sp = e.GetComponent<Stockpile>(); var sga = e.GetComponent<SingleGoodAllower>(); var pr = e.GetComponent<StockpilePriority>();
+      return new { id = BridgeContext.Id(e), template = BridgeContext.TemplateName(e), goodType = sp.WhitelistedGoodType, good = sga ? sga.AllowedGood : null, amount = sp.Inventory?.TotalAmountInStock, capacity = sp.MaxCapacity,
+        mode = pr ? (pr.IsEmptyActive ? "empty" : pr.IsObtainActive ? "obtain" : pr.IsSupplyActive ? "supply" : "accept") : null };
+    }).Where(x => a.Good == null || x.good == a.Good).ToList();
+  }
+
+  public class ManufactoriesQ : Query<DistrictArg> {
+    public override string Name => "manufactories"; public override string Cost => "medium";
+    public override string Description => "Production buildings with current recipe, available recipes, progress, workers working, statuses.";
+    public override string[] Tags => new[] { "economy", "buildings" };
+    protected override object Get(DistrictArg a, BridgeContext c) => c.Entities().Where(e => e.GetComponent<Manufactory>() && Bld.Finished(e) && (a.District == null || GameState.DistrictOf(e) == a.District)).Select(e => {
+      var m = e.GetComponent<Manufactory>(); var ws = e.GetComponent<Workshop>();
+      return new { id = BridgeContext.Id(e), template = BridgeContext.TemplateName(e), recipe = m.CurrentRecipe?.Id, recipes = m.ProductionRecipes.Select(r => r.Id).ToList(), progress = Json.R(m.ProductionProgress), working = ws ? ws.NumberOfWorkersWorking : 0, statuses = Bld.Statuses(e) };
+    }).ToList();
+  }
+
+  public class WaterStructuresQ : Query<WaterStructuresQ.In> {
+    public class In { [Doc("[x0,y0,x1,y1]")] public int[] Bbox { get; set; } }
+    public override string Name => "water.structures"; public override string Cost => "medium";
+    public override string Description => "Floodgates, valves, pumps, regulators with their settings.";
+    public override string[] Tags => new[] { "water" };
+    protected override object Get(In a, BridgeContext c) => c.Entities().Where(e => (e.GetComponent<Floodgate>() || e.GetComponent<FillValve>() || e.GetComponent<ThrottlingValve>() || e.GetComponent<WaterMover>() || e.GetComponent<WaterSourceRegulator>()) && Bld.InBox(e.GetComponent<BlockObject>(), a.Bbox))
+      .Select(e => {
+        var fg = e.GetComponent<Floodgate>(); var wm = e.GetComponent<WaterMover>(); var fv = e.GetComponent<FillValve>(); var tv = e.GetComponent<ThrottlingValve>(); var rg = e.GetComponent<WaterSourceRegulator>();
+        return new { id = BridgeContext.Id(e), template = BridgeContext.TemplateName(e), coords = BridgeContext.Coords(e), finished = Bld.Finished(e),
+          kind = fg ? "floodgate" : fv ? "fillValve" : tv ? "throttlingValve" : wm ? "pump" : "regulator",
+          height = fg ? Json.R(fg.Height, 2) : (float?)null, maxHeight = fg ? fg.MaxHeight : (int?)null, synchronized = fg ? fg.IsSynchronized : (bool?)null,
+          flowRate = wm ? Json.R(wm.FlowRate, 2) : (float?)null, targetHeight = fv ? Json.R(fv.TargetHeight, 2) : (float?)null, outflowLimit = tv ? Json.R(tv.OutflowLimit, 2) : (float?)null,
+          regulator = rg ? (rg.OpenMode ? "open" : rg.ClosedMode ? "closed" : "automated") : null };
+      }).ToList();
+  }
+}
