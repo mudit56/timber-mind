@@ -22,7 +22,7 @@ using Timberborn.BeaverContaminationSystem;
 
 namespace Mudit.TimberMind.Capabilities {
   public class GoodsArg { [Doc("good ids; omit for all")] public string[] Goods { get; set; } }
-  public class DistrictGoodsArg { [Req, EntityId] public string District { get; set; } [Doc("good ids; omit for all")] public string[] Goods { get; set; } }
+  public class DistrictGoodsArg { [EntityId, Doc("district center id; if omitted and there is exactly one district, that one is used")] public string District { get; set; } [Doc("good ids; omit for all")] public string[] Goods { get; set; } }
 
   public class GoodsSpecQ : Query<NoInput> {
     public override string Name => "specs.goods"; public override string Cost => "medium";
@@ -39,13 +39,13 @@ namespace Mudit.TimberMind.Capabilities {
   public class DistrictStocksQ : Query<DistrictGoodsArg> {
     public override string Name => "district.stocks"; public override string Description => "Stock per good within one district.";
     public override string[] Tags => new[] { "economy" };
-    protected override object Get(DistrictGoodsArg a, BridgeContext c) { foreach (var g in a.Goods ?? new string[0]) GameState.Good(c, g); return GameState.Stocks(c, a.Goods ?? GameState.Goods(c).ToArray(), GameState.District(c, a.District)); }
+    protected override object Get(DistrictGoodsArg a, BridgeContext c) { foreach (var g in a.Goods ?? new string[0]) GameState.Good(c, g); return GameState.Stocks(c, a.Goods ?? GameState.Goods(c).ToArray(), GameState.DistrictOrOnly(c, a.District)); }
   }
   public class GoodsBalanceQ : Query<DistrictGoodsArg> {
     public override string Name => "district.goodsBalance"; public override string Description => "Production and consumption per good recorded by the district (current sampling window) and net.";
     public override string[] Tags => new[] { "core", "economy", "survival" };
     protected override object Get(DistrictGoodsArg a, BridgeContext c) {
-      var dc = GameState.District(c, a.District); var b = dc.GetComponent<DistrictGoodsBalance>();
+      var dc = GameState.DistrictOrOnly(c, a.District); var b = dc.GetComponent<DistrictGoodsBalance>();
       if (!b) throw new BridgeException(409, "wrong_entity", "district has no goods balance");
       var d = new Dictionary<string, object>();
       foreach (var g in a.Goods ?? GameState.Goods(c).ToArray()) { GameState.Good(c, g); int p = b.GetProduction(g), q = b.GetConsumption(g); if (a.Goods != null || p != 0 || q != 0) d[g] = new { production = p, consumption = q, net = p - q }; }
@@ -65,7 +65,7 @@ namespace Mudit.TimberMind.Capabilities {
     public override string Name => "district.distribution"; public override string Description => "Per-good import option (Disabled|Auto|Forced) and export threshold for a district.";
     public override string[] Tags => new[] { "districts", "economy" };
     protected override object Get(DistrictGoodsArg a, BridgeContext c) {
-      var s = GameState.District(c, a.District).GetComponent<DistrictDistributionSetting>() ?? throw new BridgeException(409, "wrong_entity", "no distribution settings");
+      var s = GameState.DistrictOrOnly(c, a.District).GetComponent<DistrictDistributionSetting>() ?? throw new BridgeException(409, "wrong_entity", "no distribution settings");
       return s.GoodDistributionSettings.Where(g => a.Goods == null || a.Goods.Contains(g.GoodId)).Select(g => new { good = g.GoodId, importOption = g.ImportOption.ToString(), exportThreshold = Json.R(g.ExportThreshold) }).ToList();
     }
   }

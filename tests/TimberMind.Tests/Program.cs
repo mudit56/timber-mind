@@ -66,6 +66,8 @@ LedgerStore.AddLesson(new Lesson { title = "lesson 39", lesson = "again" });
 var ls = JObject.FromObject(LedgerStore.Lessons(null, 0, 500));
 Check($"lessons capped ({ls["total"]} <= 20)", (int)ls["total"] <= 20);
 Check("lesson dedupe", ((JArray)ls["lessons"]).Any(l => (string)l["title"] == "lesson 39" && (int)l["timesConfirmed"] == 2));
+var hum = LedgerStore.AddLesson(new Lesson { title = "Speed 3 is the default; pause only to place or for emergencies", lesson = "human feedback test", source = "human", importance = 50 });
+Check("human lesson pinned and boosted", hum.pinned && hum.importance >= 95);
 var upd = LedgerStore.Update("Test Colony", (string)entries.Last()["id"], e => { e.outcome = "failure"; e.observedImpact = "bad"; });
 Check("update failure bumps importance", upd.importance >= 70);
 Directory.Delete(root, true);

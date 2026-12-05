@@ -5,7 +5,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>Mudit.TimberMind</AssemblyName>
     <RootNamespace>Mudit.TimberMind</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <NoWarn>CS1591;CS8632</NoWarn>
@@ -21,11 +21,24 @@
   <ItemGroup>
     <EmbeddedResource Include="Resources/**/*.*" LogicalName="TimberMind/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
+  <ItemGroup>
+    <McpClientFiles Include="$(MSBuildThisFileDirectory)../../client/python/mcp_server.py" />
+    <McpClientFiles Include="$(MSBuildThisFileDirectory)../../client/python/timbermind.py" />
+    <McpClientFiles Include="$(MSBuildThisFileDirectory)../../client/python/wiki.py" />
+    <McpClientFiles Include="$(MSBuildThisFileDirectory)../../client/mcp/tools.json" />
+    <McpClientFiles Include="$(MSBuildThisFileDirectory)../../client/timbermind_lan.py" />
+  </ItemGroup>
   <Target Name="Dist" AfterTargets="Build">
-    <MakeDir Directories="$(DistDir)" />
+    <MakeDir Directories="$(DistDir);$(DistDir)/mcp" />
     <Copy SourceFiles="$(TargetPath);$(MSBuildThisFileDirectory)../../TimberMind/manifest.json" DestinationFolder="$(DistDir)" />
+    <Copy SourceFiles="@(McpClientFiles)" DestinationFolder="$(DistDir)/mcp" />
   </Target>
   <Target Name="Deploy" AfterTargets="Dist" Condition="'$(DeployToGame)' == 'true'">
+    <MakeDir Directories="$(TimberbornModsDir)/TimberMind/mcp" />
+    <ItemGroup>
+      <_McpOut Include="$(DistDir)/mcp/*" />
+    </ItemGroup>
     <Copy SourceFiles="$(DistDir)/Mudit.TimberMind.dll;$(DistDir)/manifest.json" DestinationFolder="$(TimberbornModsDir)/TimberMind" />
+    <Copy SourceFiles="@(_McpOut)" DestinationFolder="$(TimberbornModsDir)/TimberMind/mcp" />
   </Target>
 </Project>

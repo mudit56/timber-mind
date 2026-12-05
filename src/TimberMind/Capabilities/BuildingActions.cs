@@ -67,11 +67,26 @@ namespace Mudit.TimberMind.Capabilities {
   }
   public class SetWorkersA : EntityAction<SetWorkersA.In> {
     public class In : IdsArg { [Req, Bounds(0, 100)] public int Desired { get; set; } }
-    public override string Name => "building.setWorkers"; public override string Description => "Set desired workers (0..max) like pressing +/- in the workplace panel.";
+    public override string Name => "building.setWorkers"; public override string Description => "Set desired workers (1..max) like pressing +/- in the workplace panel. desired=0 is rejected; pause the workplace with building.setPaused instead.";
     public override string[] Tags => new[] { "core", "population" };
-    protected override object Run(In a, BridgeContext c, bool dry) => Each.Do<Workplace>(c, a, dry,
-      (w, e) => { if (a.Desired > w.MaxWorkers) throw new BridgeException(400, "out_of_range", $"desired {a.Desired} > max {w.MaxWorkers}"); return new { desired = w.DesiredWorkers, max = w.MaxWorkers }; },
-      (w, e) => { int guard = 0; while (w.DesiredWorkers < a.Desired && guard++ < 200) w.IncreaseDesiredWorkers(); while (w.DesiredWorkers > a.Desired && guard++ < 400) w.DecreaseDesiredWorkers(); });
+    protected override object Run(In a, BridgeContext c, bool dry) {
+      // The game clamps DecreaseDesiredWorkers at 1; desired=0 was a silent no-op.
+      if (a.Desired < 1) throw new BridgeException(400, "out_of_range", "desired workers must be at least 1; the game will not set 0. To idle a workplace, use building.setPaused {paused:true}.");
+      var res = new List<object>(); int changed = 0;
+      foreach (var id in a.All()) {
+        try {
+          var e = c.Entity(id); var w = e.GetComponent<Workplace>();
+          if (w == null) { res.Add(new { id, ok = false, code = "wrong_entity", reason = $"{BridgeContext.TemplateName(e)} has no Workplace" }); continue; }
+          if (a.Desired > w.MaxWorkers) throw new BridgeException(400, "out_of_range", $"desired {a.Desired} > max {w.MaxWorkers}");
+          int before = w.DesiredWorkers;
+          if (!dry) { int guard = 0; while (w.DesiredWorkers < a.Desired && guard++ < 200) w.IncreaseDesiredWorkers(); while (w.DesiredWorkers > a.Desired && guard++ < 400) w.DecreaseDesiredWorkers(); changed++; }
+          int after = dry ? a.Desired : w.DesiredWorkers;
+          bool clamped = after != a.Desired;
+          res.Add(new { id, template = BridgeContext.TemplateName(e), ok = true, before, desired = after, max = w.MaxWorkers, min = 1, clamped, note = clamped ? "the game clamped desired workers (minimum 1, maximum max)" : (object)null });
+        } catch (BridgeException be) { res.Add(new { id, ok = false, code = be.Code, reason = be.Message }); }
+      }
+      return new { dryRun = dry, changed, results = res };
+    }
   }
   public class SetWorkerTypeA : EntityAction<SetWorkerTypeA.In> {
     public class In : IdsArg { [Req, OneOf("Beaver", "Bot")] public string WorkerType { get; set; } }

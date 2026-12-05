@@ -27,3 +27,10 @@ Validation is strict. Unknown fields are rejected. Enums are case-sensitive (`Pr
 - **Water control:** `water.structures`, then `floodgate.set {ids, height}` (0..maxHeight, steps of 0.05) and `pump.set {id, clean:true, contaminated:false}`.
 - **Farming:** `planting.mark {plantable:"Carrot", bbox:[x0,y0,x1,y1], z, mark:true}`. Trees: `treeCutting.mark {bbox, z, mark:true}`.
 - **Fallback:** `entity.components {id}` reads every component property. `entity.invoke` (only with `allowDev:true`) calls any simple component method.
+
+## Live wiki
+- MCP: `timbermind_wiki_search` and `timbermind_wiki_page` fetch current articles from https://timberborn.wiki.gg (cached about a day under `~/Documents/Timberborn/TimberMind/wiki-cache/`).
+- Check the live wiki for a building or mechanic before relying on bundled `/bridge/ai/knowledge` pages. If the wiki is down, those tools return an offline snapshot from the bundled pages.
+
+## Game speed (human feedback)
+Default speed is 3. Pause before any placement (even one tile), dry-run, place, verify, then return to speed 3 immediately. Do not leave the game paused between turns unless the colony is in danger. See `FEEDBACK.md`.

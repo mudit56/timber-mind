@@ -4,6 +4,25 @@
 ## Core principle
 A colony dies from **one** missing resource, not from low averages. Grow *symmetrically*: every new beaver needs water, food, a bed and a job. Never let one chain lag. Diversify, so that no single food, water source or building is a single point of failure.
 
+## Game speed (human feedback)
+Speed 3 is the default whenever you are not actively deciding or acting.
+
+Pause (speed 0) before **any** placement, whether a building, a path or a road, at any size, even one tile. Dry-run, place, and verify, then return to speed 3 right away.
+
+Also pause for emergencies: food or water under 2 days, a death, a fire or flood, or a badtide or drought starting while the colony is unprepared. Never leave the game paused between turns unless the colony is in danger.
+
+See `FEEDBACK.md` for the full list of human-feedback rules.
+
+## Population planning (human feedback)
+Keep spare housing just ahead of food and water capacity so the population grows steadily and replaces beavers lost to old age. Do not wait until beds are full or until food and water are already tight — a little unused housing is how births keep pace with deaths from old age.
+
+Track the population trend every day (headcount, beds free, births vs deaths, food and water days-left versus current and next-cycle need). If housing, food or water is the lagging chain, fix that before anything else.
+
+## Hazard planning from day 1 (human feedback)
+On hard difficulty, a badtide or drought can arrive any cycle — do not assume cycle 1 is safe. Early in the game, scout where water enters the map and where the badwater sources are. Plan dams, levees and floodgates to divert a badtide away from the pumps and farms *before* that diversion is needed.
+
+Keep the clean-water tanks full. After every hazard, prepare for the next one right away (refill tanks, extend or finish the diversion, raise the reserve target for a longer next cycle).
+
 ## Survival order (resolve top-down)
 1. **Water.** Production must exceed consumption, and stored water must cover the coming hazard. Beavers drink about 2.13 water per day each. Thirst kills in about 5–6 days.
 2. **Food.** Production above consumption, and storage that covers the hazard. About 2.67 food per beaver per day. Hunger kills in about 5 days. Keep at least 2 food types. Different foods add wellbeing and hedge against crop failure.

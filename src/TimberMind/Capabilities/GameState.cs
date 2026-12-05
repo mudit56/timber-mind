@@ -80,6 +80,13 @@ namespace Mudit.TimberMind.Capabilities {
       return d;
     }
 
+    public static DistrictCenter DistrictOrOnly(BridgeContext c, string id) {
+      if (!string.IsNullOrEmpty(id)) return District(c, id);
+      var all = Districts(c).ToList();
+      if (all.Count == 1) return all[0];
+      if (all.Count == 0) throw new BridgeException(404, "not_found", "no finished districts");
+      throw new BridgeException(400, "missing_field", "district is required when there is more than one district", all.Select(d => new { id = BridgeContext.Id(d), name = d.DistrictName }).ToArray());
+    }
     public static DistrictCenter District(BridgeContext c, string id) {
       if (string.IsNullOrEmpty(id)) return null;
       var e = c.Entity(id); var dc = e.GetComponent<DistrictCenter>();

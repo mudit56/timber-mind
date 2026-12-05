@@ -21,7 +21,7 @@ namespace Mudit.TimberMind.Ledger {
   }
   public class Lesson {
     public string id; public string ts; public string updated; public string settlement;
-    public string title; public string lesson; public string source; // gameover|failure|success|manual
+    public string title; public string lesson; public string source; // gameover|failure|success|manual|human|aggregate
     public List<string> evidence = new List<string>(); public List<string> tags = new List<string>();
     public int importance = 90; public bool pinned; public int timesConfirmed = 1;
     public JObject aggregate;
@@ -190,7 +190,8 @@ namespace Mudit.TimberMind.Ledger {
         if (dup != null) {
           dup.timesConfirmed++; dup.updated = DateTime.UtcNow.ToString("o");
           dup.importance = Math.Min(100, Math.Max(dup.importance, l.importance) + 1);
-          dup.pinned |= l.pinned || l.source == "gameover";
+          dup.pinned |= l.pinned || l.source == "gameover" || l.source == "human";
+          if (l.source == "human") dup.importance = Math.Max(dup.importance, 95);
           if (!string.IsNullOrEmpty(l.lesson) && dup.lesson != l.lesson && (dup.lesson ?? "").Length < 1500) dup.lesson += "\n— also: " + l.lesson;
           foreach (var ev in l.evidence) if (!dup.evidence.Contains(ev)) dup.evidence.Add(ev);
           foreach (var t in l.tags) if (!dup.tags.Contains(t)) dup.tags.Add(t);
@@ -199,6 +200,7 @@ namespace Mudit.TimberMind.Ledger {
         }
         l.id = NewId("l"); l.ts = DateTime.UtcNow.ToString("o"); l.updated = l.ts;
         if (l.source == "gameover") { l.pinned = true; l.importance = Math.Max(l.importance, 100); }
+        if (l.source == "human") { l.pinned = true; l.importance = Math.Max(l.importance, 95); }
         l.importance = Math.Max(0, Math.Min(100, l.importance));
         f.lessons.Add(l);
         CompactLessons(f, TimberMindConfig.Current.maxLessons);

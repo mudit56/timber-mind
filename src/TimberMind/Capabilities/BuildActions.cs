@@ -9,6 +9,8 @@ using Timberborn.Coordinates;
 using Timberborn.EntitySystem;
 using Timberborn.ScienceSystem;
 using UnityEngine;
+using Timberborn.Growing;
+using Timberborn.NaturalResourcesLifecycle;
 
 namespace Mudit.TimberMind.Capabilities {
   public class PlacementArg {
@@ -23,7 +25,7 @@ namespace Mudit.TimberMind.Capabilities {
       [Doc("if the template is locked, spend science to unlock it first")] public bool? Unlock { get; set; }
     }
     public override string Name => "place"; public override bool SupportsDryRun => true; public override string Cost => "medium";
-    public override string Description => "Place buildings/paths/dams/etc. exactly like the build tool (same validation). Each placement is checked; invalid ones report the game's reason. dryRun=true validates only.";
+    public override string Description => "Place buildings/paths/dams/etc. like the build tool. Returns each new entity id. dryRun also reports the entrance doorstep and whether it touches a path (the game does not block placement without a path).";
     public override string[] Tags => new[] { "core", "build" };
     public override object Example => new { template = "Path", placements = new[] { new { x = 10, y = 10, z = 2, orientation = "Cw0", flip = false } } };
 
@@ -59,13 +61,49 @@ namespace Mudit.TimberMind.Capabilities {
         if (p.Flip == true && !flippable) { results.Add(new PR { x = p.X, y = p.Y, z = p.Z, ok = false, reason = "template is not flippable" }); continue; }
         var pl = new Placement(new Vector3Int(p.X, p.Y, p.Z), p.Orientation ?? Orientation.Cw0, p.Flip == true ? FlipMode.Flipped : FlipMode.Unflipped);
         var (ok, reason) = Check(c, spec, pl);
-        if (ok && !dry) { placer.Place(new EntitySetup.Builder(spec.Blueprint), pl); placed++; }
-        results.Add(new PR { x = p.X, y = p.Y, z = p.Z, orientation = pl.Orientation.ToString(), flip = p.Flip == true, ok = ok, reason = reason });
+        var row = new PR { x = p.X, y = p.Y, z = p.Z, orientation = pl.Orientation.ToString(), flip = p.Flip == true, ok = ok, reason = reason };
+        FillEntrance(c, spec, pl, row);
+        if (ok && !dry) {
+          var known = new HashSet<string>(c.Entities().Select(BridgeContext.Id));
+          placer.Place(new EntitySetup.Builder(spec.Blueprint), pl); placed++;
+          var created = c.Entities().FirstOrDefault(e => !known.Contains(BridgeContext.Id(e)) && CoordsMatch(e, p))
+                     ?? c.Entities().FirstOrDefault(e => !known.Contains(BridgeContext.Id(e)));
+          if (created) row.id = BridgeContext.Id(created);
+        }
+        results.Add(row);
       }
       return new { template = Templates.Name(spec), dryRun = dry, unlocked = !dry && willUnlock, placed, valid = results.Count(r => r.ok), invalid = results.Count(r => !r.ok), costEach = bs?.BuildingCost.Select(g => new { good = g.Id, amount = g.Amount }).ToList(), results,
-        note = dry ? "dry-run: each placement validated independently against the current map (overlaps between them are not checked)" : "placed as construction sites; builders need materials delivered (see construction.sites)" };
+        note = dry ? "dry-run: each placement is validated independently (overlaps between them are not checked). Check pathConnected and hint: the game allows placing without a path, but the finished building will be 'not connected' until a path reaches the entrance doorstep." : "placed as construction sites; use each result.id for follow-up actions. Builders need materials delivered (see construction.sites)." };
     }
-    public class PR { public int x, y, z; public string orientation; public bool flip, ok; public string reason; }
+    static bool CoordsMatch(EntityComponent e, PlacementArg p) { var b = e.GetComponent<BlockObject>(); return b && b.Coordinates.x == p.X && b.Coordinates.y == p.Y && b.Coordinates.z == p.Z; }
+    /// <summary>Doorstep / path / occupancy hint. Placement validation does not require a path, so dry-run can be ok and the building still ends up 'not connected'.</summary>
+    public static void FillEntrance(BridgeContext c, PlaceableBlockObjectSpec spec, Placement pl, PR r) {
+      try {
+        var bos = spec.GetSpec<BlockObjectSpec>();
+        if (bos == null || bos.Entrance == null || !bos.Entrance.HasEntrance) return;
+        var pe = PositionedEntrance.From(bos.GetBlocks(), bos.Entrance, pl);
+        if (pe == null) return;
+        r.entrance = new[] { pe.Coordinates.x, pe.Coordinates.y, pe.Coordinates.z };
+        r.doorstep = new[] { pe.DoorstepCoordinates.x, pe.DoorstepCoordinates.y, pe.DoorstepCoordinates.z };
+        var svc = c.TryGet<IBlockService>(); if (svc == null) return;
+        var path = svc.GetPathObjectAt(pe.DoorstepCoordinates);
+        r.pathConnected = path;
+        if (r.pathConnected) return;
+        string blocker = null;
+        foreach (var o in svc.GetObjectsAt(pe.DoorstepCoordinates)) {
+          if (!o || o == path) continue;
+          var name = BridgeContext.TemplateName(o);
+          if (o.GetComponent<LivingNaturalResource>() || o.GetComponent<Growable>()) { blocker = name; break; }
+          if (blocker == null) blocker = name;
+        }
+        r.blockedBy = blocker;
+        var ds = string.Format("[{0},{1},{2}]", pe.DoorstepCoordinates.x, pe.DoorstepCoordinates.y, pe.DoorstepCoordinates.z);
+        r.hint = blocker != null
+          ? "entrance doorstep at " + ds + " is occupied by " + blocker + " and does not touch a path; the finished building will be 'not connected' until a path reaches the doorstep"
+          : "entrance does not touch a path at " + ds + "; the finished building will be 'not connected' until you add a path to the doorstep";
+      } catch { }
+    }
+    public class PR { public int x, y, z; public string orientation, id, reason, hint, blockedBy; public bool flip, ok, pathConnected; public int[] entrance, doorstep; }
   }
 
   public class PlacementCheckQ : Query<PlaceA.In> {

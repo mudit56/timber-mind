@@ -106,7 +106,7 @@ namespace Mudit.TimberMind.Capabilities {
     protected override object Get(In a, BridgeContext c) => LedgerStore.Lessons(a.Tag, a.MinImportance ?? 0, a.Limit ?? 100);
   }
   public class LessonsAddA : GameAction<LessonsAddA.In> {
-    public class In { [Req] public string Title { get; set; } [Req] public string Lesson { get; set; } [OneOf("gameover", "failure", "success", "manual")] public string Source { get; set; }
+    public class In { [Req] public string Title { get; set; } [Req] public string Lesson { get; set; } [OneOf("gameover", "failure", "success", "manual", "human")] public string Source { get; set; }
       public List<string> Evidence { get; set; } public List<string> Tags { get; set; } [Bounds(0, 100)] public int? Importance { get; set; } public bool? Pinned { get; set; } }
     public override string Name => "lessons.add"; public override string Description => "Add a cross-game lesson (deduplicated by title; repeats raise timesConfirmed and importance).";
     public override string[] Tags => new[] { "ai", "ledger" };

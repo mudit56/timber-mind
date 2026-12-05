@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Mudit.TimberMind.Core;
+using UnityEngine;
 using Timberborn.BaseComponentSystem;
 using Timberborn.BlockSystem;
 using Timberborn.Buildings;
@@ -28,6 +29,8 @@ using Timberborn.Fields;
 using Timberborn.WaterSourceSystem;
 using Timberborn.AutomationBuildings;
 using Timberborn.Demolishing;
+using Timberborn.Growing;
+using Timberborn.NaturalResourcesLifecycle;
 
 namespace Mudit.TimberMind.Capabilities {
   public static class Bld {
@@ -53,6 +56,18 @@ namespace Mudit.TimberMind.Capabilities {
     public static IEnumerable<EntityComponent> Buildings(BridgeContext c) => c.Entities().Where(e => e.GetComponent<BlockObject>() && !e.GetComponent<Character>());
     public static object Inv(Inventory i) => new { name = i.ComponentName, capacity = i.Capacity, total = i.TotalAmountInStock, stock = i.Stock.Select(g => new { good = g.GoodId, amount = g.Amount }).ToList(), inputs = L(i.InputGoods), outputs = L(i.OutputGoods), unwanted = i.HasUnwantedStock };
     static List<string> L(Timberborn.Common.ReadOnlyHashSet<string> s) { var l = new List<string>(); foreach (var x in s) l.Add(x); return l; }
+    /// <summary>Remaining materials still to deliver: required (site inventory capacity per good) minus AmountInStock. RemainingRequiredGoods reports unreserved stock (often 0) and is the wrong source.</summary>
+    public static List<object> MissingMaterials(ConstructionSite cs) {
+      var list = new List<object>();
+      var inv = cs == null ? null : cs.Inventory; if (inv == null) return list;
+      foreach (var ag in inv.AllowedGoods) {
+        var id = ag.StorableGood.GoodId; int required = ag.Amount, delivered = inv.AmountInStock(id);
+        int missing = required - delivered; if (missing < 0) missing = 0;
+        list.Add(new { good = id, required, delivered, missing });
+      }
+      return list;
+    }
+    public static bool IsNatural(BaseComponent e) => e && (e.GetComponent<LivingNaturalResource>() || (e.GetComponent<Growable>() && !e.GetComponent<Building>()));
     public static bool InBox(BlockObject b, int[] box) => box == null || box.Length < 4 || (b.Coordinates.x >= box[0] && b.Coordinates.y >= box[1] && b.Coordinates.x <= box[2] && b.Coordinates.y <= box[3]);
   }
 
@@ -63,16 +78,21 @@ namespace Mudit.TimberMind.Capabilities {
       [Doc("only entities with this component type name, e.g. Workplace, Manufactory, Floodgate, Stockpile, Dwelling")] public string Component { get; set; }
       public bool? Finished { get; set; } public bool? Paused { get; set; }
       [Doc("only entities with at least one active status (blocker)")] public bool? HasStatus { get; set; }
-      [Doc("[x0,y0,x1,y1]")] public int[] Bbox { get; set; }
+      [Doc("axis-aligned area as 4 integers [x0,y0,x1,y1] (not a 3D box). When set, paths/levees/dams in those cells are included unless includePaths is false. Use includeNatural for trees and bushes. For a single cell, entity.at returns every entity.")] public int[] Bbox { get; set; }
       [Bounds(1, 2000)] public int? Limit { get; set; } [Bounds(0, 100000)] public int? Offset { get; set; }
-      [Doc("include paths, levees, dams and other plain blocks (default false)")] public bool? IncludePaths { get; set; }
+      [Doc("include paths, levees, dams and other plain blocks. Default false, except when bbox is set (a cell or area query includes those blocks so a 1-cell bbox is not empty). Does not include trees or bushes; use includeNatural.")] public bool? IncludePaths { get; set; }
+      [Doc("include trees, bushes, crops and other natural resources (default false). Independent of includePaths.")] public bool? IncludeNatural { get; set; }
     }
     public override string Name => "buildings.list"; public override string Cost => "medium";
-    public override string Description => "List buildings/block objects with id, template, coords, finished, paused, workers [assigned,desired,max], priorities, district and active statuses.";
+    public override string Description => "List buildings (and optionally paths or natural resources) with id, template, coords, finished, paused, workers, priorities, district and statuses. Natural resources are excluded by default. bbox is [x0,y0,x1,y1]. For one cell use entity.at.";
     public override string[] Tags => new[] { "core", "buildings" };
     protected override object Get(In a, BridgeContext c) {
       var q = Bld.Buildings(c);
-      if (a.IncludePaths != true) q = q.Where(e => e.GetComponent<Building>() || e.GetComponent<Timberborn.GameDistricts.DistrictCenter>());
+      bool spatial = a.Bbox != null;
+      bool paths = a.IncludePaths ?? spatial;   // bbox defaults to including plain blocks in the cell/area
+      bool nature = a.IncludeNatural == true;
+      if (!nature) q = q.Where(e => !Bld.IsNatural(e));
+      if (!paths) q = q.Where(e => e.GetComponent<Building>() || e.GetComponent<DistrictCenter>() || (nature && Bld.IsNatural(e)));
       if (!string.IsNullOrEmpty(a.Template)) q = q.Where(e => { var t = BridgeContext.TemplateName(e) ?? ""; return t == a.Template || t.IndexOf(a.Template, StringComparison.OrdinalIgnoreCase) >= 0; });
       if (!string.IsNullOrEmpty(a.Component)) q = q.Where(e => e.AllComponents.Any(x => x.GetType().Name == a.Component));
       if (!string.IsNullOrEmpty(a.District)) q = q.Where(e => GameState.DistrictOf(e) == a.District);
@@ -96,8 +116,7 @@ namespace Mudit.TimberMind.Capabilities {
       var e = c.Entity(a.Id); var d = new Dictionary<string, object> { ["brief"] = Bld.Brief(e) };
       var bo = e.GetComponent<BlockObject>(); if (bo) d["placement"] = new { coords = bo.Coordinates, orientation = bo.Orientation.ToString(), flipped = bo.FlipMode.IsFlipped, canDelete = bo.CanDelete() };
       var cs = e.GetComponent<ConstructionSite>(); if (cs && bo && !bo.IsFinished) {
-        var rem = new SortedSet<GoodAmount>(); try { cs.RemainingRequiredGoods(rem); } catch { }
-        d["construction"] = new { progress = Json.R(cs.BuildTimeProgress), hours = Json.R(cs.BuildTimeProgressInHours, 2), missing = rem.Select(g => new { good = g.GoodId, amount = g.Amount }).ToList(), inventory = Bld.Inv(cs.Inventory) };
+        d["construction"] = new { progress = Json.R(cs.BuildTimeProgress), hours = Json.R(cs.BuildTimeProgressInHours, 2), missing = Bld.MissingMaterials(cs), inventory = Bld.Inv(cs.Inventory) };
       }
       var invs = new List<Inventory>(); e.GetComponents(invs); if (invs.Count > 0) d["inventories"] = invs.Where(i => i.Enabled).Select(Bld.Inv).ToList();
       var w = e.GetComponent<Workplace>(); if (w) {
@@ -180,12 +199,20 @@ namespace Mudit.TimberMind.Capabilities {
   }
 
   public class HousingQ : Query<DistrictArg> {
-    public override string Name => "housing"; public override string Description => "Dwellings with occupants and slots, plus totals.";
+    public override string Name => "housing"; public override string Description => "Dwellings with occupants and beds. totals.occupied/free/beds match summary.beds (MaxBeavers). adultSlotsPreferred is the adult/child split and can be lower than adults in the house.";
     public override string[] Tags => new[] { "population" };
     protected override object Get(DistrictArg a, BridgeContext c) {
       var l = c.Entities().Where(e => e.GetComponent<Dwelling>() && Bld.Finished(e) && (a.District == null || GameState.DistrictOf(e) == a.District)).Select(e => (e, d: e.GetComponent<Dwelling>())).ToList();
-      return new { totals = new { adults = l.Sum(x => x.d.NumberOfAdultDwellers), adultSlots = l.Sum(x => x.d.AdultSlots), children = l.Sum(x => x.d.NumberOfChildDwellers), childSlots = l.Sum(x => x.d.ChildSlots) },
-        items = l.Select(x => new { id = BridgeContext.Id(x.e), template = BridgeContext.TemplateName(x.e), adults = x.d.NumberOfAdultDwellers, adultSlots = x.d.AdultSlots, children = x.d.NumberOfChildDwellers, childSlots = x.d.ChildSlots }).ToList() };
+      // AdultSlots is the preferred adult count (e.g. Lodge 2); MaxBeavers is the real bed count the summary uses (Lodge 3). Adults can exceed AdultSlots up to MaxBeavers.
+      return new {
+        totals = new {
+          occupied = l.Sum(x => x.d.NumberOfDwellers), free = l.Sum(x => x.d.MaxBeavers - x.d.NumberOfDwellers), beds = l.Sum(x => x.d.MaxBeavers),
+          adults = l.Sum(x => x.d.NumberOfAdultDwellers), adultSlotsPreferred = l.Sum(x => x.d.AdultSlots),
+          children = l.Sum(x => x.d.NumberOfChildDwellers), childSlots = l.Sum(x => x.d.ChildSlots)
+        },
+        note = "beds/occupied/free match summary.beds (MaxBeavers). adultSlotsPreferred is the game's adult/child split (Lodges: 2 adult + 1 child) and can be lower than adults living there.",
+        items = l.Select(x => new { id = BridgeContext.Id(x.e), template = BridgeContext.TemplateName(x.e), adults = x.d.NumberOfAdultDwellers, children = x.d.NumberOfChildDwellers, occupied = x.d.NumberOfDwellers, beds = x.d.MaxBeavers, free = x.d.MaxBeavers - x.d.NumberOfDwellers, adultSlotsPreferred = x.d.AdultSlots, childSlots = x.d.ChildSlots, overpopulatedByAdults = x.d.OverpopulatedByAdults }).ToList()
+      };
     }
   }
 
@@ -195,9 +222,9 @@ namespace Mudit.TimberMind.Capabilities {
     public override string[] Tags => new[] { "buildings" };
     protected override object Get(DistrictArg a, BridgeContext c) => c.Entities().Where(e => { var b = e.GetComponent<BlockObject>(); return b && b.IsUnfinished && e.GetComponent<ConstructionSite>(); })
       .Where(e => a.District == null || GameState.DistrictOf(e) == a.District).Select(e => {
-        var cs = e.GetComponent<ConstructionSite>(); var rem = new SortedSet<GoodAmount>(); try { cs.RemainingRequiredGoods(rem); } catch { }
+        var cs = e.GetComponent<ConstructionSite>();
         return new { id = BridgeContext.Id(e), template = BridgeContext.TemplateName(e), coords = BridgeContext.Coords(e), progress = Json.R(cs.BuildTimeProgress), priority = e.GetComponent<BuilderPrioritizable>()?.Priority.ToString(),
-          missing = rem.Select(g => new { good = g.GoodId, amount = g.Amount }).ToList(), statuses = Bld.Statuses(e) };
+          missing = Bld.MissingMaterials(cs), statuses = Bld.Statuses(e) };
       }).ToList();
   }
 
@@ -224,7 +251,7 @@ namespace Mudit.TimberMind.Capabilities {
   }
 
   public class WaterStructuresQ : Query<WaterStructuresQ.In> {
-    public class In { [Doc("[x0,y0,x1,y1]")] public int[] Bbox { get; set; } }
+    public class In { [Doc("axis-aligned area as 4 integers [x0,y0,x1,y1] (not a 3D box). When set, paths/levees/dams in those cells are included unless includePaths is false. Use includeNatural for trees and bushes. For a single cell, entity.at returns every entity.")] public int[] Bbox { get; set; } }
     public override string Name => "water.structures"; public override string Cost => "medium";
     public override string Description => "Floodgates, valves, pumps, regulators with their settings.";
     public override string[] Tags => new[] { "water" };
@@ -238,4 +265,34 @@ namespace Mudit.TimberMind.Capabilities {
           regulator = rg ? (rg.OpenMode ? "open" : rg.ClosedMode ? "closed" : "automated") : null };
       }).ToList();
   }
+
+  public class EntityAtQ : Query<EntityAtQ.In> {
+    public class In {
+      [Req] public int X { get; set; }
+      [Req] public int Y { get; set; }
+      [Doc("height (z). Omit to list every entity in the column (all z at this x,y).")] public int? Z { get; set; }
+    }
+    public override string Name => "entity.at"; public override string Description => "Every entity in a map cell (or the whole column if z is omitted): buildings, paths, trees, bushes, construction sites.";
+    public override string[] Tags => new[] { "core", "map", "buildings" };
+    protected override object Get(In a, BridgeContext c) {
+      var bs = c.Get<IBlockService>();
+      var cells = new List<Vector3Int>();
+      if (a.Z.HasValue) cells.Add(new Vector3Int(a.X, a.Y, a.Z.Value));
+      else { int zMax = bs.Size.z; for (int z = 0; z < zMax; z++) cells.Add(new Vector3Int(a.X, a.Y, z)); }
+      var seen = new HashSet<string>(); var items = new List<object>();
+      foreach (var cell in cells) {
+        if (!bs.Contains(cell)) continue;
+        var path = bs.GetPathObjectAt(cell);
+        foreach (var o in bs.GetStackedObjectsWithUndergroundAt(cell)) Add(o, cell, path);
+        foreach (var o in bs.GetObjectsAt(cell)) Add(o, cell, path);
+      }
+      void Add(BlockObject o, Vector3Int cell, BlockObject path) {
+        if (!o) return; var id = BridgeContext.Id(o); if (string.IsNullOrEmpty(id) || !seen.Add(id)) return;
+        items.Add(new { id, template = BridgeContext.TemplateName(o), name = BridgeContext.DisplayName(o), coords = new[] { o.Coordinates.x, o.Coordinates.y, o.Coordinates.z }, at = new[] { cell.x, cell.y, cell.z },
+          finished = o.IsFinished, isPath = path && path == o, isNatural = Bld.IsNatural(o), isBuilding = (bool)o.GetComponent<Building>() });
+      }
+      return new { x = a.X, y = a.Y, z = a.Z, count = items.Count, items };
+    }
+  }
 }
+

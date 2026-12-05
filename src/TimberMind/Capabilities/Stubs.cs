@@ -13,7 +13,6 @@ namespace Mudit.TimberMind.Core {
       Q("district.migration", "Migration rules per district", "districts"),
       Q("district.populationBalance", "Births/deaths/bots per district", "districts"),
       Q("character.get", "One beaver/bot in detail (needs, age, activity)", "population"),
-      Q("entity.at", "Entities at a map cell", "map"),
       Q("consumers", "Good-consuming buildings (attractions, fuel users)", "buildings"),
       Q("notifications", "In-game notification log", "alerts"),
       Q("wonders", "Wonders and activation state", "buildings"),
