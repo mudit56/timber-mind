@@ -100,6 +100,10 @@ def test_initialize_and_prompts():
         check("instructions: never leave paused", "Never leave the game paused" in inst)
         check("instructions: population planning (human feedback)", "spare housing" in inst and "population trend" in inst)
         check("instructions: hazard planning from day 1", "Hazard planning from day 1" in inst and "badwater sources" in inst and "Keep the clean-water tanks full" in inst)
+        check(
+            "instructions: badtide from fresh sources",
+            "fresh water sources ALSO emit badwater" in inst and "not only the dedicated badwater sources" in inst and "Close the gates before the badtide starts" in inst,
+        )
 
         tools = mcp.rpc("tools/list")["result"]["tools"]
         names = [t["name"] for t in tools]
@@ -116,6 +120,7 @@ def test_initialize_and_prompts():
         check("prompt mentions human feedback", "source=human" in text or "source = human" in text or "source=human" in text)
         check("prompt includes population planning", "spare housing" in text and "population trend" in text)
         check("prompt includes hazard planning from day 1", "Hazard planning from day 1" in text and "badwater sources" in text)
+        check("prompt includes badtide from fresh sources", "fresh water sources ALSO emit badwater" in text and "Close the gates before the badtide starts" in text)
 
         ping = mcp.rpc("ping")
         check("ping", ping.get("result") == {})

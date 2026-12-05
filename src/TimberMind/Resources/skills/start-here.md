@@ -34,7 +34,7 @@ Timber Mind gives you the whole game over HTTP at `http://localhost:8080/bridge`
 - Don't spam the ledger: routine micro-actions → `kind:"routine"` (low importance, compacted first).
 
 ## Game speed (human feedback)
-Speed 3 is the default whenever you are not actively deciding or acting.
+Speed 3 is the default whenever you are not actively deciding or acting. That is the UI index (`speed.set {speed:3}`), the fastest standard button (7×). Index 2 is 3×, 1 is 1×, 0 is pause.
 
 - Pause before **any** placement (building, path or road), at any size, even one tile. Dry-run, place, verify, then return to speed 3 immediately.
 - Also pause for emergencies: food or water under 2 days, a death, a fire or flood, or a badtide or drought starting while you are unprepared.

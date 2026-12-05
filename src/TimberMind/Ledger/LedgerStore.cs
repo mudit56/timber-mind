@@ -18,6 +18,7 @@ namespace Mudit.TimberMind.Ledger {
     public string expectedImpact; public string observedImpact; public string outcome;
     public List<string> tags = new List<string>();
     public JObject aggregate; // only for kind=aggregate
+    public string clientId; // optional caller key; Add is a no-op if this id already exists
   }
   public class Lesson {
     public string id; public string ts; public string updated; public string settlement;
@@ -76,9 +77,14 @@ namespace Mudit.TimberMind.Ledger {
     static string NewId(string prefix) => prefix + "-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 6);
 
     // ---------------- entries ----------------
-    public static LedgerEntry Add(string settlement, LedgerEntry e) {
+    public static LedgerEntry Add(string settlement, LedgerEntry e, out bool reused) {
+      reused = false;
       lock (Lock) {
         var f = Read<LedgerFile>(LedgerPath(settlement)); f.settlement = settlement;
+        if (!string.IsNullOrEmpty(e.clientId)) {
+          var existing = f.entries.FirstOrDefault(x => x.clientId == e.clientId);
+          if (existing != null) { reused = true; return existing; }
+        }
         e.id = NewId("e"); e.ts = DateTime.UtcNow.ToString("o"); e.updated = e.ts; e.settlement = settlement;
         if (e.kind == "gameover") e.pinned = true;
         if (e.importance <= 0) e.importance = DefaultImportance(e.kind, e.outcome);
@@ -89,6 +95,7 @@ namespace Mudit.TimberMind.Ledger {
         return e;
       }
     }
+    public static LedgerEntry Add(string settlement, LedgerEntry e) => Add(settlement, e, out _);
 
     public static LedgerEntry Update(string settlement, string id, Action<LedgerEntry> mutate) {
       lock (Lock) {

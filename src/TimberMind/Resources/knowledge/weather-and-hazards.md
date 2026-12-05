@@ -13,15 +13,17 @@ Water sources flow and plants grow. This is the time to build reserves.
 - First-drought length by difficulty (approximately): Easy about 1 day; Normal about 2–3 days; Hard about 3–6 days. **Hazards lengthen each cycle** (the difficulty handicap ramps up).
 
 ## Badtide
-- Water sources emit **badwater** (contaminated water). Contamination of a water column ramps from about 50% toward 100% over about 12 hours.
+- **Every water source** emits **badwater** (contaminated water) during a badtide — including the regular fresh water sources, not only dedicated badwater sources. The main river does not stay clean.
+- Contamination of a water column ramps from about 50% toward 100% over about 12 hours.
 - Water contaminated **above 50%** contaminates the soil it touches and kills plants within about 0.2–0.3 days. Below 50% it still irrigates.
 - Beavers in or drinking badwater get **contaminated** (ailment): 70% slower and refuse to work until cured (antidote, or decontamination pod for Iron Teeth).
 - First badtide on Normal is short (about 1 day). Its chance and length grow over cycles. There is a streak mechanic that changes the odds between hazard types.
 - Strategies:
-  - Close badwater source regulators.
-  - Divert the flow with floodgates, levees and valves away from farms and pumps.
+  - From early in the game, trace the main river from its source(s) to the pumps and farms, and plan a dam or floodgate upstream to cut off or divert that flow. Unlock floodgates early (budget science). Close the gates before the badtide starts; reopen them once it ends.
+  - Close badwater source regulators as well; that alone is not enough, because the fresh sources also emit badwater.
+  - Divert remaining flow with floodgates, levees and valves away from farms and pumps.
   - Set pumps to clean-only (`pump.set {clean:true, contaminated:false}`) or pause them.
-  - Store clean water beforehand.
+  - Keep a clean reservoir or full tanks so the colony can drink while the river is closed.
   - Folktails: the Contamination Barrier.
 
 ## Planning formula

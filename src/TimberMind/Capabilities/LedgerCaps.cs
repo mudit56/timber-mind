@@ -20,9 +20,10 @@ namespace Mudit.TimberMind.Capabilities {
       public bool? Pinned { get; set; }
       public List<string> Tags { get; set; }
       [Doc("for kind=lesson|gameover: also write this cross-game lesson text")] public string Lesson { get; set; }
+      [Doc("optional caller-chosen key; a retried ledger.add with the same clientId returns the existing entry instead of creating a duplicate")] public string ClientId { get; set; }
     }
     public override string Name => "ledger.add";
-    public override string Description => "Record a decision/observation/outcome/game-over with reasoning, snapshot and expected impact. Returns the entry id for a later ledger.update with the observed outcome.";
+    public override string Description => "Record a decision/observation/outcome/game-over with reasoning, snapshot and expected impact. Returns the entry id for a later ledger.update with the observed outcome. Pass clientId to make a retried call idempotent.";
     public override string[] Tags => new[] { "core", "ai", "ledger" };
     public override object Example => new { kind = "decision", title = "Add 2nd water pump before drought", reasoning = "water lasts 3.1 days, drought ~4 days", expectedImpact = "water days-left > 6 within 1 day", tags = new[] { "water", "drought-prep" } };
     public static JObject AutoSnapshot(BridgeContext c) {
@@ -37,14 +38,14 @@ namespace Mudit.TimberMind.Capabilities {
       var settlement = GameState.Settlement(c); var (cy, dy) = When(c);
       var outcome = a.Outcome ?? (a.Kind == "decision" || a.Kind == "plan" ? "pending" : null);
       var e = new LedgerEntry { kind = a.Kind, title = a.Title, reasoning = a.Reasoning, expectedImpact = a.ExpectedImpact, actions = a.Actions, observedImpact = a.ObservedImpact,
-        snapshot = a.Snapshot ?? AutoSnapshot(c), outcome = outcome, importance = a.Importance ?? 0, pinned = a.Pinned == true, tags = a.Tags ?? new List<string>(), cycle = cy, day = dy };
+        snapshot = a.Snapshot ?? AutoSnapshot(c), outcome = outcome, importance = a.Importance ?? 0, pinned = a.Pinned == true, tags = a.Tags ?? new List<string>(), cycle = cy, day = dy, clientId = a.ClientId };
       if (dry) return new { validated = true, wouldStore = e };
-      e = LedgerStore.Add(settlement, e);
+      bool reused; e = LedgerStore.Add(settlement, e, out reused);
       Lesson lesson = null;
-      if ((a.Kind == "lesson" || a.Kind == "gameover") && (!string.IsNullOrEmpty(a.Lesson) || a.Kind == "lesson"))
+      if (!reused && (a.Kind == "lesson" || a.Kind == "gameover") && (!string.IsNullOrEmpty(a.Lesson) || a.Kind == "lesson"))
         lesson = LedgerStore.AddLesson(new Lesson { title = a.Title, lesson = a.Lesson ?? a.Reasoning, source = a.Kind == "gameover" ? "gameover" : "manual", settlement = settlement, evidence = new List<string> { e.id }, tags = e.tags, importance = a.Kind == "gameover" ? 100 : 90 });
-      return new { entry = new { e.id, e.kind, e.importance, e.pinned, e.cycle, e.day, e.outcome }, lesson = lesson == null ? null : new { lesson.id, lesson.timesConfirmed },
-        reminder = e.outcome == "pending" ? $"Later: PATCH /bridge/ledger/entry/{e.id} with observedImpact + outcome" : null };
+      return new { entry = new { e.id, e.kind, e.importance, e.pinned, e.cycle, e.day, e.outcome, e.clientId }, reused, lesson = lesson == null ? null : new { lesson.id, lesson.timesConfirmed },
+        reminder = reused ? "Returned the existing entry for this clientId (no duplicate written)." : (e.outcome == "pending" ? $"Later: PATCH /bridge/ledger/entry/{e.id} with observedImpact + outcome" : null) };
     }
   }
   public class LedgerUpdateA : GameAction<LedgerUpdateA.In> {

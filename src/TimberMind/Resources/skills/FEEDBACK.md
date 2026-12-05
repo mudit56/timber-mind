@@ -19,3 +19,8 @@ Keep spare housing just ahead of food and water capacity so the population grows
 
 ### Hazard planning from day 1 (2026-12-06)
 On hard difficulty, a badtide or drought can arrive any cycle. Early in the game, scout where water enters the map and the badwater sources, and plan dams, levees and floodgates to divert a badtide away from the pumps and farms before it's needed. Keep the clean-water tanks full. After every hazard, prepare for the next one right away.
+
+### Badtide from fresh water sources (2026-12-06)
+During a badtide, the regular fresh water sources ALSO emit badwater, not only the dedicated badwater sources. The main river does not stay clean.
+
+From early in the game, trace the main river from its source(s) to the pumps and farms, and plan a dam or floodgate upstream to cut off or divert that flow during a badtide. Keep a clean reservoir or full tanks. Unlock floodgates early (budget science for them). Close the gates before the badtide starts, and reopen them once it ends.

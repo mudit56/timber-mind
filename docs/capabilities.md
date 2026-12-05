@@ -2,7 +2,7 @@
 
 > Generated from the live registry by `TM_WRITE_DOCS=docs/capabilities.md dotnet run --project tests/TimberMind.Tests`. In game, `GET /bridge/capabilities` is the source of truth (full JSON schemas + examples).
 
-**117 capabilities: 78 implemented, 39 specified but not yet implemented (return 501).**
+**119 capabilities: 83 implemented, 36 specified but not yet implemented (return 501).**
 
 ## Queries
 
@@ -21,7 +21,7 @@
 | `enums` | ✅ | specs | Allowed enum values used by actions. |  |
 | `events` | ✅ | core | Recent game events (hazard start/end, cycle/day start, game over, entity created/deleted). | since, limit |
 | `faction` | ✅ | core | Current faction id and name (Folktails / IronTeeth). |  |
-| `game.speed` | ✅ | core | Current game speed (0 paused, 1, 2, 3). |  |
+| `game.speed` | ✅ | core | UI speed index 0..3 (0 pause, 1 = 1×, 2 = 3×, 3 = 7×) plus the timescale SpeedManager is using and Unity's Time.timeScale. |  |
 | `game.time` | ✅ | core | Cycle, cycle day, day number, day progress, working hours. |  |
 | `housing` | ✅ | population | Dwellings with occupants and beds. totals.occupied/free/beds match summary.beds (MaxBeavers). adultSlotsPreferred is the adult/child split and can be lower than adults in the house. | district |
 | `ledger.get` | ✅ | ledger | One ledger entry with full snapshot. | **id**, settlement |
@@ -30,6 +30,7 @@
 | `lessons.list` | ✅ | core ai ledger | Cross-game lessons, pinned and most important first. READ BEFORE PLAYING and after any game over. | tag, minImportance, limit |
 | `manufactories` | ✅ | economy buildings | Production buildings with current recipe, available recipes, progress, workers working, statuses. | district |
 | `map.info` | ✅ | map | Map size. |  |
+| `map.region` | ✅ | core map | Terrain height plus blocking objects on each tile of a bbox. Heights are a packed row-major array; objects are a sparse list with id and template. Split large areas (max 16384 cells). | **bbox** |
 | `placement.check` | ✅ | build | Validate placements without building (same as place with dryRun). | **template**, **placements**, unlock |
 | `population.summary` | ✅ | population | Adults, children, bots, beds, jobs, contamination (global). |  |
 | `power.networks` | ✅ | power | Mechanical power networks: supply, demand, surplus, batteries, efficiency, member ids. |  |
@@ -44,8 +45,12 @@
 | `storage` | ✅ | economy buildings | Stockpiles/warehouses/tanks with allowed good, amount, capacity and mode (accept\|empty\|obtain\|supply). | district, good |
 | `summary` | ✅ | core ai | One-call colony overview: time, weather & hazard countdown, science, population, wellbeing, key stocks, food/water days-left forecast, alerts. Start every decision loop here. | district |
 | `survival.forecast` | ✅ | core ai survival | Food & water days-left vs. hazard length, with stock targets for the coming hazard. | district |
+| `water.region` | ✅ | core water map | Per-tile terrain height, water depth, contamination (0..1) and flow vector for a bbox, as packed row-major arrays (y, then x). Split large areas (max 16384 cells). | **bbox** |
+| `water.sources` | ✅ | core water map | Every water source: position, strength, current output, contamination, and whether it is clean, dedicated badwater, or a fresh source that turns bad during a badtide. |  |
 | `water.structures` | ✅ | water | Floodgates, valves, pumps, regulators with their settings. | bbox |
-| `weather.current` | ✅ | core weather | Temperate/hazard durations, current hazard type (Drought\|Badtide), days until hazard and until it ends. |  |
+| `water.trace` | ✅ | core water map | Downstream path from a water source (or from x,y), following the flow, as a list of tiles with depth and contamination. Use this to find cells to dam or floodgate before a badtide. | source, x, y, maxSteps |
+| `weather.current` | ✅ | core weather | Current season (Temperate\|Drought\|Badtide) and this cycle's already-rolled hazard: type (Drought or Badtide, not the internal *Weather id), duration in days, days until it starts and until it ends. Same payload as weather.forecast. |  |
+| `weather.forecast` | ✅ | core weather | Current and upcoming hazard for this cycle (Drought or Badtide), when it starts, how long it lasts, days remaining, plus whether a badtide can occur next cycle (type and length of the next cycle are not rolled yet). Prefer this over reading cycleLength as the hazard length — cycleLength is temperateDays + hazardDays. |  |
 | `weather.history` | ✅ | weather | Hazard streak and counts per hazard type. |  |
 | `wellbeing` | ✅ | population | Average well-being (global or district). | district |
 | `wind` | ✅ | power | Wind strength (0..1) and direction. |  |
@@ -57,15 +62,12 @@
 | `district.goodHistory` | ⏳ stub | economy | Stock history samples for a good |  |
 | `district.migration` | ⏳ stub | districts | Migration rules per district |  |
 | `district.populationBalance` | ⏳ stub | districts | Births/deaths/bots per district |  |
-| `map.region` | ⏳ stub | map water | Terrain/water/contamination/moisture grid for a rectangle |  |
 | `nature.list` | ⏳ stub | nature | Trees, bushes, crops with growth/dying state |  |
 | `notifications` | ⏳ stub | alerts | In-game notification log |  |
 | `placement.suggest` | ⏳ stub | build | Ranked valid placements in an area |  |
 | `planting.areas` | ⏳ stub | nature | Marked planting cells and cutting area |  |
 | `specs.needs` | ⏳ stub | specs | Need specs (hunger, thirst, sleep, ...) |  |
-| `water.flow` | ⏳ stub | water | Water flow per column |  |
 | `water.gauges` | ⏳ stub | water | Stream gauges and water sensors |  |
-| `water.sources` | ⏳ stub | water | Water and badwater sources with strength |  |
 | `wonders` | ⏳ stub | buildings | Wonders and activation state |  |
 | `ziplines` | ⏳ stub | buildings | Zipline towers and connections |  |
 
@@ -93,7 +95,7 @@
 | `floodgate.set` | ✅ · dry-run | core water | Set floodgate height (and automation height / sync). Key tool for holding water before droughts and blocking badtide. | height, automationHeight, synchronize, id, ids |
 | `forester.setReplantDead` | ✅ · dry-run | nature | Forester replants dead trees. | **value**, id, ids |
 | `gate.setMode` | ✅ · dry-run | automation | Path gate: open \| closed \| automated. | **mode**, id, ids |
-| `ledger.add` | ✅ | core ai ledger | Record a decision/observation/outcome/game-over with reasoning, snapshot and expected impact. Returns the entry id for a later ledger.update with the observed outcome. | **kind**, **title**, reasoning, expectedImpact, actions, snapshot, observedImpact, outcome, importance, pinned, tags, lesson |
+| `ledger.add` | ✅ | core ai ledger | Record a decision/observation/outcome/game-over with reasoning, snapshot and expected impact. Returns the entry id for a later ledger.update with the observed outcome. Pass clientId to make a retried call idempotent. | **kind**, **title**, reasoning, expectedImpact, actions, snapshot, observedImpact, outcome, importance, pinned, tags, lesson, clientId |
 | `ledger.update` | ✅ | core ai ledger | Fill in observed impact and outcome (success\|partial\|failure) for an earlier entry; optionally promote to a lesson. | **id**, observedImpact, outcome, importance, pinned, tags, reasoning, snapshot, lesson |
 | `lessons.add` | ✅ | ai ledger | Add a cross-game lesson (deduplicated by title; repeats raise timesConfirmed and importance). | **title**, **lesson**, source, evidence, tags, importance, pinned |
 | `lever.set` | ✅ · dry-run | automation | Switch a lever on/off, spring return, pinned. | on, springReturn, pinned, id, ids |
@@ -102,7 +104,7 @@
 | `planting.mark` | ✅ · dry-run | nature food core | Mark cells for planting a crop/tree (farmers/foresters plant there) or clear marks. Invalid cells are skipped exactly like the planting tool. | plantable, **mark**, coords, bbox, z |
 | `pump.set` | ✅ · dry-run | water | Water mover/pump flow rate and which water (clean/contaminated) it moves. | flowRate, clean, contaminated, id, ids |
 | `regulator.setMode` | ✅ · dry-run | water | Water source regulator (badwater/water source cap): open \| closed \| automated. | **mode**, id, ids |
-| `speed.set` | ✅ · dry-run | core | Game speed 0..3 (0 = pause). Pause while thinking about big changes. | **speed** |
+| `speed.set` | ✅ · dry-run | core | Set the game's UI speed (0 pause, 1 = 1×, 2 = 3×, 3 = 7×). Speed 3 is the default when you are not placing or handling an emergency. | **speed** |
 | `stockpile.setGood` | ✅ · dry-run | economy | Which good a single-good storage (warehouse, pile, tank) holds. | good, id, ids |
 | `stockpile.setMode` | ✅ · dry-run | economy | Storage mode: accept (normal), empty, obtain (pull from others), supply (push to others). | **mode**, id, ids |
 | `treeCutting.mark` | ✅ · dry-run | nature core | Mark/unmark cells as tree-cutting area (lumberjacks only cut inside). | **mark**, coords, bbox, z |

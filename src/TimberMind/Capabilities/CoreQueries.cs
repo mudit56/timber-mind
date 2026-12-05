@@ -25,7 +25,7 @@ namespace Mudit.TimberMind.Capabilities {
       try { unpowered = PowerQ.Graphs(c).Count(g => g.PowerDemand > g.PowerSupply + g.BatteryCharge); } catch { }
       return new {
         settlement = GameState.Settlement(c), faction = GameState.Faction(c), district = a.District,
-        time = GameState.Time(c), speed = c.Get<SpeedManager>().CurrentSpeed, weather = GameState.Weather(c),
+        time = GameState.Time(c), speed = GameState.Speed(c), weather = GameState.WeatherForecast(c),
         science = c.Get<Timberborn.ScienceSystem.ScienceService>().SciencePoints,
         population = GameState.Population(GameState.GlobalPop(c)),
         wellbeing = GameState.Wellbeing(c, dc),
@@ -42,12 +42,16 @@ namespace Mudit.TimberMind.Capabilities {
     protected override object Get(NoInput a, BridgeContext c) => GameState.Time(c);
   }
   public class SpeedQ : Query<NoInput> {
-    public override string Name => "game.speed"; public override string Description => "Current game speed (0 paused, 1, 2, 3)."; public override string[] Tags => new[] { "core" };
-    protected override object Get(NoInput a, BridgeContext c) => new { speed = c.Get<SpeedManager>().CurrentSpeed };
+    public override string Name => "game.speed"; public override string Description => "UI speed index 0..3 (0 pause, 1 = 1×, 2 = 3×, 3 = 7×) plus the timescale SpeedManager is using and Unity's Time.timeScale."; public override string[] Tags => new[] { "core" };
+    protected override object Get(NoInput a, BridgeContext c) => GameState.Speed(c);
   }
   public class WeatherQ : Query<NoInput> {
-    public override string Name => "weather.current"; public override string Description => "Temperate/hazard durations, current hazard type (Drought|Badtide), days until hazard and until it ends."; public override string[] Tags => new[] { "core", "weather" };
-    protected override object Get(NoInput a, BridgeContext c) => GameState.Weather(c);
+    public override string Name => "weather.current"; public override string Description => "Current season (Temperate|Drought|Badtide) and this cycle's already-rolled hazard: type (Drought or Badtide, not the internal *Weather id), duration in days, days until it starts and until it ends. Same payload as weather.forecast."; public override string[] Tags => new[] { "core", "weather" };
+    protected override object Get(NoInput a, BridgeContext c) => GameState.WeatherForecast(c);
+  }
+  public class WeatherForecastQ : Query<NoInput> {
+    public override string Name => "weather.forecast"; public override string Description => "Current and upcoming hazard for this cycle (Drought or Badtide), when it starts, how long it lasts, days remaining, plus whether a badtide can occur next cycle (type and length of the next cycle are not rolled yet). Prefer this over reading cycleLength as the hazard length — cycleLength is temperateDays + hazardDays."; public override string[] Tags => new[] { "core", "weather" };
+    protected override object Get(NoInput a, BridgeContext c) => GameState.WeatherForecast(c);
   }
   public class WeatherHistoryQ : Query<NoInput> {
     public override string Name => "weather.history"; public override string Description => "Hazard streak and counts per hazard type."; public override string[] Tags => new[] { "weather" };

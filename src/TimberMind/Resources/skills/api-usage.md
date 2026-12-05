@@ -33,4 +33,15 @@ Validation is strict. Unknown fields are rejected. Enums are case-sensitive (`Pr
 - Check the live wiki for a building or mechanic before relying on bundled `/bridge/ai/knowledge` pages. If the wiki is down, those tools return an offline snapshot from the bundled pages.
 
 ## Game speed (human feedback)
-Default speed is 3. Pause before any placement (even one tile), dry-run, place, verify, then return to speed 3 immediately. Do not leave the game paused between turns unless the colony is in danger. See `FEEDBACK.md`.
+Default play speed is UI index 3 (`speed.set {speed:3}` / `game.speed` index 3), the fastest standard button (7× timescale). Index 0 is pause, 1 is 1×, 2 is 3×. `game.speed` returns `index`, `timescale` (0, 1, 3 or 7) and `timeScale` (the actual Unity timescale). Pause before any placement (even one tile), dry-run, place, verify, then return to speed 3 immediately. Do not leave the game paused between turns unless the colony is in danger. See `FEEDBACK.md`.
+
+## Water and hazard planning
+Use these queries to plan a badtide diversion on any map (see the workflow in `survival-playbook`):
+
+- `weather.forecast` / `weather.current` — this cycle's hazard type (`Drought` or `Badtide`), `durationDays`, `daysToHazard`, `daysToHazardEnd`. Do not use `cycleLength` as the hazard length (it is temperate + hazard). A badtide in this cycle is `thisCycleHazard.type == "Badtide"` even during temperate weather.
+- `water.sources` — every source with position, strength, current output and `kind` (`clean`, `badwater`, or `turnsBadDuringBadtide`). Fresh sources turn bad during a badtide, not only dedicated badwater sources.
+- `water.trace` — `{source}` or `{x,y}`. Downstream tiles with depth and contamination; the cells to dam or floodgate.
+- `water.region` `{bbox:[x0,y0,x1,y1]}` — packed arrays of terrain height, depth, contamination and flow, plus a `wet` list. Max 16384 cells.
+- `map.region` `{bbox:[x0,y0,x1,y1]}` — terrain heights plus blocking objects on each tile.
+
+`ledger.add` accepts optional `clientId`; a retried call with the same id returns the existing entry and `reused: true`.

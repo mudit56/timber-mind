@@ -20,6 +20,7 @@ using Timberborn.WorkSystem;
 using Timberborn.Wellbeing;
 using Timberborn.Beavers;
 using Timberborn.Bots;
+using UnityEngine;
 
 namespace Mudit.TimberMind.Capabilities {
   /// <summary>Shared readers. All return plain data (never live game objects) so JSON serialization off-thread is safe.</summary>
@@ -36,18 +37,72 @@ namespace Mudit.TimberMind.Capabilities {
         workingHoursEnd = w != null ? Json.R(w.EndHours, 2) : (float?)null, workedHours = w != null ? Json.R(w.WorkedPartOfDay * 24f, 2) : (float?)null, areWorkingHours = w?.AreWorkingHours };
     }
 
-    public class WeatherInfo { public bool isHazardous; public string type; public string nextHazardType; public int temperateDays, hazardDays, hazardStartDay, cycleLength, cycleDay; public float daysToHazard, daysToHazardEnd; public bool nextDayHazard; }
-    public static WeatherInfo Weather(BridgeContext c) {
-      var w = c.Get<WeatherService>(); var h = c.Get<HazardousWeatherService>(); var g = c.Get<GameCycleService>(); var d = c.Get<IDayNightCycle>();
-      float partial = g.CycleDay + d.DayProgress;
-      var type = h.CurrentCycleHazardousWeather?.Id;
+    public class WeatherInfo {
+      public bool isHazardous; public string currentSeason, type, typeId, nextHazardType, upcomingType;
+      public int temperateDays, hazardDays, hazardStartDay, cycleLength, cycleDay, upcomingDurationDays;
+      public float daysToHazard, daysToHazardEnd, partialCycleDay, daysRemainingInHazard;
+      public bool nextDayHazard;
+      public object thisCycleHazard, nextCycle, history;
+    }
+    public static WeatherInfo Weather(BridgeContext c) => WeatherForecast(c);
+    public static WeatherInfo WeatherForecast(BridgeContext c) {
+      var w = c.Get<WeatherService>(); var h = c.Get<HazardousWeatherService>(); var g = c.Get<GameCycleService>();
+      float partial = g.PartialCycleDay;
+      var typeId = h.CurrentCycleHazardousWeather?.Id;
+      var kind = Planning.HazardKind(typeId);
+      string season = w.IsHazardousWeather ? (kind ?? "Hazard") : "Temperate";
+      float untilStart = w.IsHazardousWeather ? 0 : Planning.DaysUntil(w.HazardousWeatherStartCycleDay, partial);
+      float untilEnd = Planning.DaysUntil(w.CycleLengthInDays + 1, partial);
+      object nextCycle = null;
+      try {
+        var bt = c.Get<BadtideWeather>();
+        int next = g.Cycle + 1;
+        nextCycle = new {
+          cycle = next, hazardNotYetRolled = true,
+          badtideCanOccur = bt.CanOccurAtCycle(next),
+          chanceForBadtide = Json.R(bt.ChanceForBadtide, 3),
+          note = "The next cycle's hazard type and length are rolled at the start of that cycle. Do not treat a missing next type as 'no badtide'."
+        };
+      } catch { }
+      object history = null;
+      try {
+        var hist = c.Get<HazardousWeatherHistory>();
+        hist.TryGetPreviousHazardousWeatherData(out var prev);
+        history = new {
+          streak = hist.CurrentStreak, streakType = Planning.HazardKind(hist.CurrentStreakId),
+          droughtCount = hist.GetCyclesCount("DroughtWeather"), badtideCount = hist.GetCyclesCount("BadtideWeather"),
+          previousType = prev != null ? Planning.HazardKind(prev.HazardousWeatherId) : null,
+          previousDurationDays = prev?.Duration
+        };
+      } catch { }
       return new WeatherInfo {
-        isHazardous = w.IsHazardousWeather, type = w.IsHazardousWeather ? type : null, nextHazardType = type,
-        temperateDays = w.TemperateWeatherDuration, hazardDays = w.HazardousWeatherDuration, hazardStartDay = w.HazardousWeatherStartCycleDay, cycleLength = w.CycleLengthInDays, cycleDay = g.CycleDay,
-        daysToHazard = w.IsHazardousWeather ? 0 : Json.R(Math.Max(0, w.HazardousWeatherStartCycleDay - partial), 2),
-        daysToHazardEnd = w.IsHazardousWeather ? Json.R(Math.Max(0, w.CycleLengthInDays + 1 - partial), 2) : Json.R(w.CycleLengthInDays + 1 - partial, 2),
-        nextDayHazard = w.NextDayIsHazardousWeather()
+        isHazardous = w.IsHazardousWeather,
+        currentSeason = season,
+        type = w.IsHazardousWeather ? kind : null,
+        typeId = typeId,
+        nextHazardType = kind,
+        upcomingType = kind,
+        temperateDays = w.TemperateWeatherDuration,
+        hazardDays = w.HazardousWeatherDuration,
+        upcomingDurationDays = w.HazardousWeatherDuration,
+        hazardStartDay = w.HazardousWeatherStartCycleDay,
+        cycleLength = w.CycleLengthInDays,
+        cycleDay = g.CycleDay,
+        partialCycleDay = Json.R(partial, 3),
+        daysToHazard = untilStart,
+        daysToHazardEnd = untilEnd,
+        daysRemainingInHazard = w.IsHazardousWeather ? untilEnd : 0,
+        nextDayHazard = w.NextDayIsHazardousWeather(),
+        thisCycleHazard = new { type = kind, typeId, durationDays = w.HazardousWeatherDuration, startCycleDay = w.HazardousWeatherStartCycleDay },
+        nextCycle = nextCycle, history = history
       };
+    }
+    public static object Speed(BridgeContext c) {
+      var s = c.Get<SpeedManager>();
+      int index = Planning.SpeedIndex(s.CurrentSpeed);
+      float actual = s.CurrentSpeed;
+      try { actual = UnityEngine.Time.timeScale; } catch { }
+      return new { index, timescale = Json.R(s.CurrentSpeed, 2), timeScale = Json.R(actual, 2), label = Planning.SpeedLabel(index), paused = s.CurrentSpeed <= 0 };
     }
 
     public static object Population(PopulationData p) => new {

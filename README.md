@@ -7,7 +7,7 @@
 - **Decision ledger:** the AI records each decision with its reasoning, a state snapshot and the expected impact, then fills in the observed outcome. Cross-game *lessons* (game-over causes and human feedback first) carry into the next settlement. The ledger is bounded: low-value entries are compacted into aggregates.
 - **Safe by construction:** strict server-side validation, every handler guarded, game calls marshalled to the main thread with a time budget, localhost only, an optional token, and cross-origin requests blocked.
 
-> Status: v0.1.1. See [docs/capabilities.md](docs/capabilities.md) and [docs/design.md](docs/design.md). Skills ship inside the mod and are served at `/bridge/ai/skills`.
+> Status: v0.1.2. See [docs/capabilities.md](docs/capabilities.md) and [docs/design.md](docs/design.md). Skills ship inside the mod and are served at `/bridge/ai/skills`.
 
 ## Play with AI
 

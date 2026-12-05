@@ -71,6 +71,45 @@ Check("human lesson pinned and boosted", hum.pinned && hum.importance >= 95);
 var upd = LedgerStore.Update("Test Colony", (string)entries.Last()["id"], e => { e.outcome = "failure"; e.observedImpact = "bad"; });
 Check("update failure bumps importance", upd.importance >= 70);
 Directory.Delete(root, true);
+
+// --- planning helpers (water/weather/speed/ledger) ---
+Check("hazard kind normalizes DroughtWeather", Planning.HazardKind("DroughtWeather") == "Drought");
+Check("hazard kind normalizes BadtideWeather", Planning.HazardKind("BadtideWeather") == "Badtide");
+Check("speed index 0 is pause", Planning.SpeedIndex(0) == 0 && Planning.TimescaleForIndex(0) == 0);
+Check("speed index 1 is 1x", Planning.SpeedIndex(1) == 1 && Planning.TimescaleForIndex(1) == 1);
+Check("speed index 2 is 3x (not 2)", Planning.SpeedIndex(3) == 2 && Planning.TimescaleForIndex(2) == 3);
+Check("speed index 3 is 7x", Planning.SpeedIndex(7) == 3 && Planning.TimescaleForIndex(3) == 7);
+Check("days until hazard start", Planning.DaysUntil(17, 12.5f) == 4.5f);
+Check("days until hazard end is not cycleLength-as-duration", Planning.DaysUntil(21 + 1, 1f) == 21f && Planning.DaysUntil(21 + 1, 17f) == 5f);
+Check("bbox required shape", !Planning.TryBbox(null, 100, 100, 1000, out _, out _, out _, out _, out _));
+Check("bbox clamp and size", Planning.TryBbox(new[] { -2, 0, 9, 9 }, 8, 8, 1000, out var bx0, out var by0, out var bx1, out var by1, out _) && bx0 == 0 && bx1 == 7 && by1 == 7);
+Check("bbox max cells", !Planning.TryBbox(new[] { 0, 0, 200, 200 }, 256, 256, 16384, out _, out _, out _, out _, out _));
+Check("rle packs repeats", string.Join(",", Planning.Rle(new[] { 3, 3, 3, 4, 4 })) == "3,3,4,2");
+var path = Planning.FollowFlow(0, 0, (x, y) => {
+  if (x == 0 && y == 0) return new[] { 1f, 0f, 1f };
+  if (x == 1 && y == 0) return new[] { 1f, 0f, 0.8f };
+  if (x == 2 && y == 0) return new[] { 0f, 1f, 0.5f };
+  if (x == 2 && y == 1) return new[] { 0f, 0f, 0.2f };
+  return new[] { 0f, 0f, 0f };
+}, 16);
+Check("flow trace follows the river", path.Count == 4 && path[0][0] == 0 && path[3][0] == 2 && path[3][1] == 1);
+var loop = Planning.FollowFlow(0, 0, (x, y) => x == 0 && y == 0 ? new[] { 1f, 0f, 1f } : new[] { -1f, 0f, 1f }, 16);
+Check("flow trace stops on a loop", loop.Count == 2);
+
+var idRoot = Path.Combine(Path.GetTempPath(), "tm-ledger-id-" + Guid.NewGuid().ToString("N"));
+LedgerStore.RootOverride = idRoot;
+TimberMindConfig.Current = new TimberMindConfig { maxEntriesPerSettlement = 50, maxLessons = 20 };
+var first = LedgerStore.Add("Idem", new LedgerEntry { kind = "decision", title = "once", clientId = "c-1", importance = 40 }, out var reused1);
+var second = LedgerStore.Add("Idem", new LedgerEntry { kind = "decision", title = "twice", clientId = "c-1", importance = 40 }, out var reused2);
+Check("ledger add first clientId is new", !reused1 && first.id != null);
+Check("ledger add same clientId is reused", reused2 && second.id == first.id && second.title == "once");
+var third = LedgerStore.Add("Idem", new LedgerEntry { kind = "decision", title = "other", clientId = "c-2", importance = 40 }, out var reused3);
+Check("ledger add different clientId is new", !reused3 && third.id != first.id);
+Directory.Delete(idRoot, true);
+
+Check("speed 7 is still out of range on speed.set (UI index is 0..3)", Codes(V(typeof(SpeedA.In), "{\"speed\":7}")) == "out_of_range");
+Check("ledger.add accepts clientId", V(typeof(LedgerAddA.In), "{\"kind\":\"decision\",\"title\":\"x\",\"clientId\":\"abc\"}").Count == 0);
+
 HttpSmoke.Run(Check);
 Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED");
 return fails;

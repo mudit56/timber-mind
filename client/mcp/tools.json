@@ -205,6 +205,10 @@
           },
           "snapshot": {
             "type": "object"
+          },
+          "clientId": {
+            "type": "string",
+            "description": "Optional caller key. A retried call with the same clientId returns the existing entry instead of creating a duplicate."
           }
         },
         "required": [

@@ -13,14 +13,17 @@ using UnityEngine;
 
 namespace Mudit.TimberMind.Capabilities {
   public class SpeedA : GameAction<SpeedA.In> {
-    public class In { [Req, Bounds(0, 3), Doc("0 pause, 1 normal, 2 fast, 3 fastest")] public int Speed { get; set; } }
+    public class In { [Req, Bounds(0, 3), Doc("UI speed index: 0 pause, 1 = 1×, 2 = 3×, 3 = 7× (fastest standard button). This is the on-screen button index, not the raw timescale.")] public int Speed { get; set; } }
     public override string Name => "speed.set"; public override bool SupportsDryRun => true;
-    public override string Description => "Game speed 0..3 (0 = pause). Pause while thinking about big changes.";
+    public override string Description => "Set the game's UI speed (0 pause, 1 = 1×, 2 = 3×, 3 = 7×). Speed 3 is the default when you are not placing or handling an emergency.";
     public override string[] Tags => new[] { "core" };
     protected override object Run(In a, BridgeContext c, bool dry) {
-      var s = c.Get<SpeedManager>(); var before = s.CurrentSpeed;
-      if (!dry) s.ChangeSpeed(a.Speed);
-      return Ok.Of(dry, new { before, after = a.Speed }, "speed");
+      var s = c.Get<SpeedManager>();
+      var before = GameState.Speed(c);
+      var timescale = Planning.TimescaleForIndex(a.Speed);
+      if (!dry) s.ChangeSpeed(timescale);
+      var after = dry ? new { index = a.Speed, timescale, label = Planning.SpeedLabel(a.Speed), paused = a.Speed == 0 } : GameState.Speed(c);
+      return Ok.Of(dry, new { before, after }, "speed");
     }
   }
   public class WorkingHoursA : GameAction<WorkingHoursA.In> {
