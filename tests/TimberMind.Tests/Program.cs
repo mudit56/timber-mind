@@ -1,7 +1,12 @@
+using System.Collections.Immutable;
+using System.Reflection;
 using Mudit.TimberMind.Capabilities;
 using Mudit.TimberMind.Core;
 using Mudit.TimberMind.Ledger;
 using Newtonsoft.Json.Linq;
+using Timberborn.BlockSystem;
+using Timberborn.Coordinates;
+using UnityEngine;
 
 int fails = 0;
 void Check(string name, bool ok) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; }
@@ -30,6 +35,12 @@ var reg = new CapabilityRegistry();
 var impl = reg.All.Count(c => c.Implemented); var stub = reg.All.Count(c => !c.Implemented);
 Console.WriteLine($"registry: {reg.All.Count} total, {impl} implemented, {stub} stubs; queries {reg.All.Count(c => c.Kind == CapabilityKind.Query)}, actions {reg.All.Count(c => c.Kind == CapabilityKind.Action)}");
 foreach (var c in reg.All.OrderBy(c => c.Kind).ThenBy(c => c.Name)) { var d = reg.Describe(c); if (d["example"] == null) Check("example " + c.Name, false); }
+Check("idleStaffed implemented", reg.All.Any(c => c.Name == "buildings.idleStaffed" && c.Implemented));
+Check("nature.list implemented", reg.All.Any(c => c.Name == "nature.list" && c.Implemented));
+Check("layout.slots implemented", reg.All.Any(c => c.Name == "layout.slots" && c.Implemented));
+Check("hazard.readiness implemented", reg.All.Any(c => c.Name == "hazard.readiness" && c.Implemented));
+Check("place schema has force", (reg.Describe(reg.All.First(c => c.Name == "place"))["input"]?["properties"] as JObject)?.Property("force") != null);
+Check("water.region schema has summary and step", (reg.Describe(reg.All.First(c => c.Name == "water.region"))["input"]?["properties"] as JObject) is JObject wr && wr.Property("summary") != null && wr.Property("step") != null);
 Check("every example validates", reg.All.Where(c => c.Implemented).All(c => { var d = reg.Describe(c); var errs = Schema.Validate(d["example"], (JObject)d["input"]); if (errs.Count > 0) Console.WriteLine("   example invalid: " + c.Name + " " + errs[0]); return errs.Count == 0; }));
 File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "capabilities.txt"), string.Join("\n", reg.All.OrderBy(c => c.Kind).ThenBy(c => c.Name).Select(c => $"{c.Kind}\t{c.Name}\t{(c.Implemented ? "implemented" : "stub")}{(c.Dev ? "\tdev" : "")}")));
 
@@ -75,10 +86,24 @@ Directory.Delete(root, true);
 // --- planning helpers (water/weather/speed/ledger) ---
 Check("hazard kind normalizes DroughtWeather", Planning.HazardKind("DroughtWeather") == "Drought");
 Check("hazard kind normalizes BadtideWeather", Planning.HazardKind("BadtideWeather") == "Badtide");
-Check("speed index 0 is pause", Planning.SpeedIndex(0) == 0 && Planning.TimescaleForIndex(0) == 0);
-Check("speed index 1 is 1x", Planning.SpeedIndex(1) == 1 && Planning.TimescaleForIndex(1) == 1);
-Check("speed index 2 is 3x (not 2)", Planning.SpeedIndex(3) == 2 && Planning.TimescaleForIndex(2) == 3);
-Check("speed index 3 is 7x", Planning.SpeedIndex(7) == 3 && Planning.TimescaleForIndex(3) == 7);
+Check("speed index 0 is pause", Planning.SpeedIndex(0) == 0 && Planning.TimescaleForIndex(0) == 0 && Planning.UiLabel(0) == "pause");
+Check("speed index 1 is UI 1x at timescale 1", Planning.SpeedIndex(1) == 1 && Planning.TimescaleForIndex(1) == 1 && Planning.UiLabel(1) == "1x");
+Check("speed index 2 is UI 2x at timescale 3", Planning.SpeedIndex(3) == 2 && Planning.TimescaleForIndex(2) == 3 && Planning.UiLabel(2) == "2x");
+Check("speed index 3 is UI 3x at timescale 7", Planning.SpeedIndex(7) == 3 && Planning.TimescaleForIndex(3) == 7 && Planning.UiLabel(3) == "3x");
+Check("button 3x is index 3", Planning.TryParseButton("3x", out var b3, out _) && b3 == 3);
+Check("button 2x is index 2 (not timescale 2)", Planning.TryParseButton("2X", out var b2, out _) && b2 == 2);
+Check("button 7x aliases the 3x button", Planning.TryParseButton("7x", out var b7, out _) && b7 == 3);
+Check("timescale 7 is the 3x button", Planning.TryParseTimescale(7, out var t7, out _) && t7 == 3);
+Check("timescale 3 is the 2x button", Planning.TryParseTimescale(3, out var t3, out _) && t3 == 2);
+Check("timescale 2 is invalid", !Planning.TryParseTimescale(2, out _, out _));
+Check("resolve {speed:3}", Planning.TryResolveSpeed(3, null, null, out var r1, out _) && r1 == 3);
+Check("resolve {button:3x}", Planning.TryResolveSpeed(null, "3x", null, out var r2, out _) && r2 == 3);
+Check("resolve {timescale:7}", Planning.TryResolveSpeed(null, null, 7, out var r3, out _) && r3 == 3);
+Check("resolve agreeing fields", Planning.TryResolveSpeed(3, "3x", 7, out var r4, out _) && r4 == 3);
+Check("resolve conflict speed 3 vs timescale 3", !Planning.TryResolveSpeed(3, null, 3, out _, out var cErr) && cErr.Contains("conflict"));
+Check("resolve missing", !Planning.TryResolveSpeed(null, null, null, out _, out _));
+var after = JObject.FromObject(Planning.SpeedState(3));
+Check("SpeedState after set is computed (index 3, uiLabel 3x, timescale 7)", (int)after["index"] == 3 && (string)after["uiLabel"] == "3x" && (int)after["timescale"] == 7);
 Check("days until hazard start", Planning.DaysUntil(17, 12.5f) == 4.5f);
 Check("days until hazard end is not cycleLength-as-duration", Planning.DaysUntil(21 + 1, 1f) == 21f && Planning.DaysUntil(21 + 1, 17f) == 5f);
 Check("bbox required shape", !Planning.TryBbox(null, 100, 100, 1000, out _, out _, out _, out _, out _));
@@ -108,8 +133,44 @@ Check("ledger add different clientId is new", !reused3 && third.id != first.id);
 Directory.Delete(idRoot, true);
 
 Check("speed 7 is still out of range on speed.set (UI index is 0..3)", Codes(V(typeof(SpeedA.In), "{\"speed\":7}")) == "out_of_range");
+Check("speed.set accepts button 3x", V(typeof(SpeedA.In), "{\"button\":\"3x\"}").Count == 0);
+Check("speed.set accepts timescale 7", V(typeof(SpeedA.In), "{\"timescale\":7}").Count == 0);
+Check("speed.set speed still optional (no required)", V(typeof(SpeedA.In), "{\"button\":\"2x\"}").Count == 0);
 Check("ledger.add accepts clientId", V(typeof(LedgerAddA.In), "{\"kind\":\"decision\",\"title\":\"x\",\"clientId\":\"abc\"}").Count == 0);
+
+
+Check("DefaultContaminationOf reads public property (water.sources must not use GetComponents<BaseComponent>)", Math.Abs(WaterMap.DefaultContaminationOf(new object[] { new ContamSpec { DefaultContamination = 0.4f } }) - 0.4f) < 0.0001f);
+Check("DefaultContaminationOf reads private spec field", Math.Abs(WaterMap.DefaultContaminationOf(new object[] { new Host() }) - 0.8f) < 0.0001f);
+Check("SourceKind flags dedicated badwater from default contamination", WaterMap.SourceKind(0.8f, false, false) == "badwater");
+Check("SourceKind flags fresh sources that turn bad", WaterMap.SourceKind(0f, false, false) == "turnsBadDuringBadtide");
+
+bool On(int x, int y) => x == 5 && y == 2;
+bool Walk(int x, int y) => true;
+var already = Planning.PathToNetwork(5, 2, On, Walk);
+Check("path tiles needed is 0 when the doorstep is already on the network", already != null && already.Count == 0);
+var straight = Planning.PathToNetwork(2, 2, On, Walk);
+Check("straight path to the network is an axis-aligned line of new tiles", straight != null && straight.Count == 3 && straight[0][0] == 2 && straight[0][1] == 2 && straight[2][0] == 4 && straight[2][1] == 2);
+bool Blocked(int x, int y) => !(x == 3 && y == 2);
+var detour = Planning.PathToNetwork(2, 2, On, Blocked);
+Check("path around a blocked straight line still reaches the network", detour != null && detour.Count >= 3 && !detour.Any(t => t[0] == 3 && t[1] == 2));
+
+var scoreAdj = Planning.AlignmentScore(10, 4, 2, 2, new List<int[]> { new[] { 10, 6, 2, 2 } });
+var scoreFar = Planning.AlignmentScore(10, 4, 2, 2, new List<int[]> { new[] { 30, 30, 2, 2 } });
+Check("alignment score rewards a same-column neighbour", scoreAdj > scoreFar && scoreAdj >= 8);
+
+var ctor = typeof(Blocks).GetConstructors(BindingFlags.NonPublic | BindingFlags.Instance).FirstOrDefault(c => c.GetParameters().Length == 2);
+if (ctor != null) {
+  var blocks = (Blocks)ctor.Invoke(new object[] { new Vector3Int(3, 2, 1), ImmutableArray<Block>.Empty });
+  var entrance = new EntranceBlockSpec { HasEntrance = true, Coordinates = new Vector3Int(1, -1, 0) };
+  var pl = new Placement(new Vector3Int(124, 42, 6), Orientation.Cw0, FlipMode.Unflipped);
+  var pe = PositionedEntrance.From(blocks, entrance, pl);
+  Check("entrance Coordinates is the transformed spec (path-side doorstep), not one tile inward", pe != null && pe.Coordinates.x == 125 && pe.Coordinates.y == 41 && pe.Coordinates.z == 6);
+  Check("PositionedEntrance.DoorstepCoordinates is inward and must not be used as the path hint", pe != null && pe.DoorstepCoordinates != pe.Coordinates);
+} else Check("Blocks private constructor available for doorstep test", false);
 
 HttpSmoke.Run(Check);
 Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED");
 return fails;
+
+class ContamSpec { public float DefaultContamination { get; set; } }
+class Host { public ContamSpec _spec = new ContamSpec { DefaultContamination = 0.8f }; }

@@ -111,6 +111,6 @@ Directory.Build.props    TimberbornManagedDir (override via env or Directory.Bui
 The routes stay under `/bridge/*` (decided at the rename to Timber Mind). The name is neutral, short, and already used by the clients and docs. Only the display name and namespace changed.
 
 ## Status (v0.1.0)
-- 119 registry entries: 83 implemented (47 queries, 36 actions) and 36 specified stubs (501). See `docs/capabilities.md`.
+- 122 registry entries: 87 implemented and 35 specified stubs (501). The registry lists 65 queries and 57 actions. See `docs/capabilities.md`.
 - Compiles against Timberborn 1.1 DLLs with zero errors and zero warnings. The off-game tests pass (schema, ledger caps, HTTP routing and error shapes).
 - Not yet verified in a running game: preview-placer validation messages, district goods-balance windows, and service resolution for every capability.

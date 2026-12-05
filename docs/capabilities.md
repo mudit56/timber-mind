@@ -2,14 +2,15 @@
 
 > Generated from the live registry by `TM_WRITE_DOCS=docs/capabilities.md dotnet run --project tests/TimberMind.Tests`. In game, `GET /bridge/capabilities` is the source of truth (full JSON schemas + examples).
 
-**119 capabilities: 83 implemented, 36 specified but not yet implemented (return 501).**
+**122 capabilities: 87 implemented, 35 specified but not yet implemented (return 501).**
 
 ## Queries
 
 | name | status | tags | description | input fields |
 |---|---|---|---|---|
 | `building.get` | ✅ | core buildings | Everything curated about one building: construction, inventories, workplace, manufactory, consumer, power, storage, dwelling, water structure, automation, statuses. | **id** |
-| `buildings.list` | ✅ | core buildings | List buildings (and optionally paths or natural resources) with id, template, coords, finished, paused, workers, priorities, district and statuses. Natural resources are excluded by default. bbox is [x0,y0,x1,y1]. For one cell use entity.at. | template, district, component, finished, paused, hasStatus, bbox, limit, offset, includePaths, includeNatural |
+| `buildings.idleStaffed` | ✅ | core buildings population | Finished, unpaused workplaces that have assigned workers but cannot currently operate. Reasons come from the game's own active statuses (priority, notifying, or alert) and component state (BlockableObject blocked, WaterInput not underwater). No template-name lists. | district |
+| `buildings.list` | ✅ | core buildings | List buildings (and optionally paths or natural resources) with id, template, coords, finished, paused, workers, priorities, district and statuses. Natural resources (trees, bushes, crops) are excluded by default; pass includeNatural:true to include them, or use nature.list. bbox is [x0,y0,x1,y1]. For one cell use entity.at. | template, district, component, finished, paused, hasStatus, bbox, limit, offset, includePaths, includeNatural |
 | `characters.list` | ✅ | population | Beavers and bots: id, name, type, age, district, workplace, home, wellbeing, contaminated, critical needs. | district, type, filter, limit, offset |
 | `construction.sites` | ✅ | buildings | Unfinished construction sites with progress, priority and missing materials. | district |
 | `district.distribution` | ✅ | districts economy | Per-good import option (Disabled\|Auto\|Forced) and export threshold for a district. | district, goods |
@@ -21,9 +22,11 @@
 | `enums` | ✅ | specs | Allowed enum values used by actions. |  |
 | `events` | ✅ | core | Recent game events (hazard start/end, cycle/day start, game over, entity created/deleted). | since, limit |
 | `faction` | ✅ | core | Current faction id and name (Folktails / IronTeeth). |  |
-| `game.speed` | ✅ | core | UI speed index 0..3 (0 pause, 1 = 1×, 2 = 3×, 3 = 7×) plus the timescale SpeedManager is using and Unity's Time.timeScale. |  |
+| `game.speed` | ✅ | core | Current game speed: index (0..3), uiLabel (pause/1x/2x/3x — the label on the button) and timescale (0/1/3/7). The 3x button runs at 7; the 2x button runs at 3. |  |
 | `game.time` | ✅ | core | Cycle, cycle day, day number, day progress, working hours. |  |
+| `hazard.readiness` | ✅ | core ai survival water | Compare stored water and food with beavers × the upcoming or current hazard days (plus a 1.3 margin), check tank capacity against 1.3 × beavers × the longest known hazard, and list paused working pumps. Alerts fire when the reserve is short, tanks are not full, or a working pump is paused within 2 days of a hazard (or during one). | district, margin |
 | `housing` | ✅ | population | Dwellings with occupants and beds. totals.occupied/free/beds match summary.beds (MaxBeavers). adultSlotsPreferred is the adult/child split and can be lower than adults in the house. | district |
+| `layout.slots` | ✅ | core build layout | Free, valid placements for a template whose doorstep sits on (or closest to) the existing path network, ranked by fewest new path tiles and alignment with neighbouring buildings of the same tool group. Search with bbox and/or near. Uses the game's grid, terrain and blocking data. | **template**, bbox, near, radius, orientation, flip, limit |
 | `ledger.get` | ✅ | ledger | One ledger entry with full snapshot. | **id**, settlement |
 | `ledger.list` | ✅ | core ai ledger | Filter this settlement's ledger (newest last). pendingOutcomes counts decisions still awaiting an observed outcome. | kind, tag, minImportance, since, outcome, text, limit, snapshots, settlement |
 | `ledger.settlements` | ✅ | ledger | All settlements that have a ledger, with entry and game-over counts. |  |
@@ -31,7 +34,8 @@
 | `manufactories` | ✅ | economy buildings | Production buildings with current recipe, available recipes, progress, workers working, statuses. | district |
 | `map.info` | ✅ | map | Map size. |  |
 | `map.region` | ✅ | core map | Terrain height plus blocking objects on each tile of a bbox. Heights are a packed row-major array; objects are a sparse list with id and template. Split large areas (max 16384 cells). | **bbox** |
-| `placement.check` | ✅ | build | Validate placements without building (same as place with dryRun). | **template**, **placements**, unlock |
+| `nature.list` | ✅ | core nature | Trees, bushes and crops with growth, ready-to-harvest yield, dying and drying state. Kind is detected from the game's own components (Crop, TreeComponent, Gatherable), not from template names. Prefer this over buildings.list; set includeNatural:true there only if you need nature mixed into a building list. | bbox, type, readyToHarvest, dying, drying, limit, offset |
+| `placement.check` | ✅ | build | Validate placements without building (same as place with dryRun), including entrance path, pathTilesNeeded, and water-intake depth warnings. | **template**, **placements**, unlock, force |
 | `population.summary` | ✅ | population | Adults, children, bots, beds, jobs, contamination (global). |  |
 | `power.networks` | ✅ | power | Mechanical power networks: supply, demand, surplus, batteries, efficiency, member ids. |  |
 | `science` | ✅ | core | Science points. |  |
@@ -45,7 +49,7 @@
 | `storage` | ✅ | economy buildings | Stockpiles/warehouses/tanks with allowed good, amount, capacity and mode (accept\|empty\|obtain\|supply). | district, good |
 | `summary` | ✅ | core ai | One-call colony overview: time, weather & hazard countdown, science, population, wellbeing, key stocks, food/water days-left forecast, alerts. Start every decision loop here. | district |
 | `survival.forecast` | ✅ | core ai survival | Food & water days-left vs. hazard length, with stock targets for the coming hazard. | district |
-| `water.region` | ✅ | core water map | Per-tile terrain height, water depth, contamination (0..1) and flow vector for a bbox, as packed row-major arrays (y, then x). Split large areas (max 16384 cells). | **bbox** |
+| `water.region` | ✅ | core water map | Water depth, contamination and flow. Default: packed per-tile arrays for a bbox (max 16384 cells). For a whole-map scan, pass summary=true (wet cells + per-chunk aggregates; bbox optional) and/or step=N to sample every Nth cell. | bbox, step, summary, chunk |
 | `water.sources` | ✅ | core water map | Every water source: position, strength, current output, contamination, and whether it is clean, dedicated badwater, or a fresh source that turns bad during a badtide. |  |
 | `water.structures` | ✅ | water | Floodgates, valves, pumps, regulators with their settings. | bbox |
 | `water.trace` | ✅ | core water map | Downstream path from a water source (or from x,y), following the flow, as a list of tiles with depth and contamination. Use this to find cells to dam or floodgate before a badtide. | source, x, y, maxSteps |
@@ -62,7 +66,6 @@
 | `district.goodHistory` | ⏳ stub | economy | Stock history samples for a good |  |
 | `district.migration` | ⏳ stub | districts | Migration rules per district |  |
 | `district.populationBalance` | ⏳ stub | districts | Births/deaths/bots per district |  |
-| `nature.list` | ⏳ stub | nature | Trees, bushes, crops with growth/dying state |  |
 | `notifications` | ⏳ stub | alerts | In-game notification log |  |
 | `placement.suggest` | ⏳ stub | build | Ranked valid placements in an area |  |
 | `planting.areas` | ⏳ stub | nature | Marked planting cells and cutting area |  |
@@ -100,11 +103,11 @@
 | `lessons.add` | ✅ | ai ledger | Add a cross-game lesson (deduplicated by title; repeats raise timesConfirmed and importance). | **title**, **lesson**, source, evidence, tags, importance, pinned |
 | `lever.set` | ✅ · dry-run | automation | Switch a lever on/off, spring return, pinned. | on, springReturn, pinned, id, ids |
 | `manufactory.setRecipe` | ✅ · dry-run | core economy | Choose what a production building makes. | recipe, id, ids |
-| `place` | ✅ · dry-run | core build | Place buildings/paths/dams/etc. like the build tool. Returns each new entity id. dryRun also reports the entrance doorstep and whether it touches a path (the game does not block placement without a path). | **template**, **placements**, unlock |
+| `place` | ✅ · dry-run | core build | Place buildings/paths/dams/etc. like the build tool. Returns each new entity id. dryRun reports the entrance doorstep (spec coordinates after the orientation transform), pathTilesNeeded plus a suggested straight path line to the existing network, and, for any building with a water intake (WaterInputSpec), a noWaterAtIntake warning and the intake depth. A non-dry place of a dry intake is refused unless force:true. | **template**, **placements**, unlock, force |
 | `planting.mark` | ✅ · dry-run | nature food core | Mark cells for planting a crop/tree (farmers/foresters plant there) or clear marks. Invalid cells are skipped exactly like the planting tool. | plantable, **mark**, coords, bbox, z |
 | `pump.set` | ✅ · dry-run | water | Water mover/pump flow rate and which water (clean/contaminated) it moves. | flowRate, clean, contaminated, id, ids |
 | `regulator.setMode` | ✅ · dry-run | water | Water source regulator (badwater/water source cap): open \| closed \| automated. | **mode**, id, ids |
-| `speed.set` | ✅ · dry-run | core | Set the game's UI speed (0 pause, 1 = 1×, 2 = 3×, 3 = 7×). Speed 3 is the default when you are not placing or handling an emergency. | **speed** |
+| `speed.set` | ✅ · dry-run | core | Set the game's UI speed. The on-screen buttons are labeled 1x/2x/3x but run at timescale 1/3/7. Accepts {speed:3} (index), {button:'3x'} or {timescale:7}. Returns index, uiLabel and timescale. Default when not placing or handling an emergency is the fastest button (index 3, UI '3x', timescale 7). Mapping: 0 pause/0, 1 1x/1, 2 2x/3, 3 3x/7. | speed, button, timescale |
 | `stockpile.setGood` | ✅ · dry-run | economy | Which good a single-good storage (warehouse, pile, tank) holds. | good, id, ids |
 | `stockpile.setMode` | ✅ · dry-run | economy | Storage mode: accept (normal), empty, obtain (pull from others), supply (push to others). | **mode**, id, ids |
 | `treeCutting.mark` | ✅ · dry-run | nature core | Mark/unmark cells as tree-cutting area (lumberjacks only cut inside). | **mark**, coords, bbox, z |

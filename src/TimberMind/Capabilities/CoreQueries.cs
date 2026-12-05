@@ -42,7 +42,7 @@ namespace Mudit.TimberMind.Capabilities {
     protected override object Get(NoInput a, BridgeContext c) => GameState.Time(c);
   }
   public class SpeedQ : Query<NoInput> {
-    public override string Name => "game.speed"; public override string Description => "UI speed index 0..3 (0 pause, 1 = 1×, 2 = 3×, 3 = 7×) plus the timescale SpeedManager is using and Unity's Time.timeScale."; public override string[] Tags => new[] { "core" };
+    public override string Name => "game.speed"; public override string Description => "Current game speed: index (0..3), uiLabel (pause/1x/2x/3x — the label on the button) and timescale (0/1/3/7). The 3x button runs at 7; the 2x button runs at 3."; public override string[] Tags => new[] { "core" };
     protected override object Get(NoInput a, BridgeContext c) => GameState.Speed(c);
   }
   public class WeatherQ : Query<NoInput> {
@@ -87,6 +87,18 @@ namespace Mudit.TimberMind.Capabilities {
   public class ForecastQ : Query<DistrictArg> {
     public override string Name => "survival.forecast"; public override string Description => "Food & water days-left vs. hazard length, with stock targets for the coming hazard."; public override string[] Tags => new[] { "core", "ai", "survival" };
     protected override object Get(DistrictArg a, BridgeContext c) => GameState.Forecast(c, GameState.District(c, a.District));
+  }
+
+  public class HazardReadinessQ : Query<HazardReadinessQ.In> {
+    public class In {
+      [EntityId] public string District { get; set; }
+      [Bounds(1, 3), Doc("safety margin applied to beavers × hazard days (default 1.3)")] public float? Margin { get; set; }
+    }
+    public override string Name => "hazard.readiness"; public override string Cost => "medium";
+    public override string Description => "Compare stored water and food with beavers × the upcoming or current hazard days (plus a 1.3 margin), check tank capacity against 1.3 × beavers × the longest known hazard, and list paused working pumps. Alerts fire when the reserve is short, tanks are not full, or a working pump is paused within 2 days of a hazard (or during one).";
+    public override string[] Tags => new[] { "core", "ai", "survival", "water" };
+    public override object Example => new { margin = 1.3 };
+    protected override object Get(In a, BridgeContext c) => GameState.Readiness(c, GameState.District(c, a.District), a.Margin ?? 1.3f);
   }
   public class EventsQ : Query<EventsQ.In> {
     public class In { [Doc("return events with seq > since")] public long Since { get; set; } [Bounds(1, 1000)] public int? Limit { get; set; } }

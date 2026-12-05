@@ -96,10 +96,15 @@ def test_initialize_and_prompts():
             "ANY placement" in inst and "even one tile" in inst and "path or a road" in inst,
             inst[inst.find("Game speed"):inst.find("Game speed")+400] if "Game speed" in inst else inst,
         )
-        check("instructions: dry-run, place, verify, return to speed 3", "Dry-run, place, verify" in inst and "speed 3 right away" in inst)
+        check("instructions: dry-run, place, verify, return to speed 3", "Dry-run, place, verify" in inst and "speed 3" in inst and "right away" in inst)
+        check("instructions: fastest button is UI 3x at timescale 7", "FASTEST button" in inst and "3x" in inst and "timescale 7" in inst)
+        check("instructions include the 1x/2x/3x mapping table", "2 | 2x | 3" in inst and "3 | 3x | 7" in inst)
         check("instructions: never leave paused", "Never leave the game paused" in inst)
         check("instructions: population planning (human feedback)", "spare housing" in inst and "population trend" in inst)
         check("instructions: hazard planning from day 1", "Hazard planning from day 1" in inst and "badwater sources" in inst and "Keep the clean-water tanks full" in inst)
+        check("instructions: intake, layout.slots, idleStaffed", "noWaterAtIntake" in inst and "layout.slots" in inst and "buildings.idleStaffed" in inst)
+        check("instructions: hazard readiness lesson", "Fill every tank before a drought" in inst or "fill every tank before a drought" in inst)
+        check("instructions: hazard.readiness and tank 1.3", "hazard.readiness" in inst and "1.3" in inst and "working pump" in inst)
         check(
             "instructions: badtide from fresh sources",
             "fresh water sources ALSO emit badwater" in inst and "not only the dedicated badwater sources" in inst and "Close the gates before the badtide starts" in inst,
@@ -117,10 +122,13 @@ def test_initialize_and_prompts():
         check("prompt includes goal", "survive the next drought" in text)
         check("prompt includes wiki", "timbermind_wiki_search" in text)
         check("prompt includes pause-before-place rule", "even one tile" in text and "speed 3" in text)
+        check("prompt includes speed mapping and fastest 3x/7", "2 | 2x | 3" in text and "3 | 3x | 7" in text and "FASTEST button" in text)
         check("prompt mentions human feedback", "source=human" in text or "source = human" in text or "source=human" in text)
         check("prompt includes population planning", "spare housing" in text and "population trend" in text)
         check("prompt includes hazard planning from day 1", "Hazard planning from day 1" in text and "badwater sources" in text)
         check("prompt includes badtide from fresh sources", "fresh water sources ALSO emit badwater" in text and "Close the gates before the badtide starts" in text)
+        check("prompt includes layout and idleStaffed", "layout.slots" in text and "buildings.idleStaffed" in text)
+        check("prompt includes hazard readiness", "hazard.readiness" in text and "fill every tank before a drought" in text)
 
         ping = mcp.rpc("ping")
         check("ping", ping.get("result") == {})

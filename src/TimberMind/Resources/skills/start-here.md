@@ -16,9 +16,9 @@ Timber Mind gives you the whole game over HTTP at `http://localhost:8080/bridge`
 3. **Prioritise.** Use the survival order in the playbook: water → food → housing → logs and planks → hazard reserves → growth.
 4. **Plan.** Pick 1–5 concrete actions.
 5. **Log before you act.** `POST /bridge/ledger/entry` with `kind:"decision"`, title, reasoning, expectedImpact (measurable, with a time frame), the planned actions, and tags. The snapshot is auto-captured. Do not act first and log later.
-6. **Placements (human feedback — game speed).** Pause first (`speed.set {speed:0}`) before **any** placement: a building, a path or a road, at any size, even one tile. Dry-run (`place?dryRun=true`), fix doorstep/path hints, place, verify the new `id` and that the entrance touches a path, then return to **speed 3 right away**.
+6. **Placements (human feedback — game speed).** Pause first (`speed.set {speed:0}`) before **any** placement: a building, a path or a road, at any size, even one tile. Dry-run (`place?dryRun=true`), fix doorstep/path hints, place, verify the new `id` and that the entrance touches a path, then return to **speed 3 right away** (index 3, the UI's **3x** button, timescale 7).
 7. **Other actions.** Dry-run large non-placement batches if needed, then act.
-8. Return to speed 3 (see Game speed below) and re-check after the expected time frame, or at the next in-game day.
+8. Return to speed 3 (the UI's 3x button, timescale 7; see Game speed below) and re-check after the expected time frame, or at the next in-game day.
 
 ## After a game over, a big mistake, or player feedback
 1. On a game over: record `kind:"gameover"` with what ran out and why, and `lesson:"..."` with the rule you would follow next time.
@@ -32,11 +32,23 @@ Timber Mind gives you the whole game over HTTP at `http://localhost:8080/bridge`
 - Every error has `code`, `message` and `details`. On `unknown_field`, `bad_enum` or `bad_id`, the details list the allowed values.
 - Use ids from `buildings.list` or `building.get`. Templates come from `specs.templates` (only `unlocked:true` ones are placeable without `unlock`).
 - Don't spam the ledger: routine micro-actions → `kind:"routine"` (low importance, compacted first).
+- Before placing a building with a water intake, dry-run `place` and check `warning` / `intakeDepth` (or `water.region`). A real place is refused unless the intake is underwater or you pass `force:true`.
+- Query `buildings.idleStaffed` and pause buildings that cannot operate (`building.setPaused`) so they do not hold workers, especially when labor is short.
+- Follow the Layout rule in FEEDBACK. Use `layout.slots` and the dry-run `pathTilesNeeded` / `suggestedPath` to keep paths short and straight.
+- Use `hazard.readiness` as a hazard approaches. Fill every tank before a drought, never pause a working pump within 2 days of a hazard, and size tank capacity to at least 1.3 × beavers × the longest hazard length.
+- For a whole-map water scan, `water.region {summary:true}` (optional `step`) returns wet cells and per-chunk aggregates in one call. Use `nature.list` (not `buildings.list`) for crops, trees and bushes.
 
 ## Game speed (human feedback)
-Speed 3 is the default whenever you are not actively deciding or acting. That is the UI index (`speed.set {speed:3}`), the fastest standard button (7×). Index 2 is 3×, 1 is 1×, 0 is pause.
+The default whenever you are not placing or handling an emergency is the **fastest** button: index 3, the UI's "3x", timescale 7 (`speed.set {speed:3}` or `{button:"3x"}` or `{timescale:7}`). The in-game buttons are labeled 1x/2x/3x but run at timescale 1/3/7:
 
-- Pause before **any** placement (building, path or road), at any size, even one tile. Dry-run, place, verify, then return to speed 3 immediately.
+| index | UI button | timescale |
+|---|---|---|
+| 0 | pause | 0 |
+| 1 | 1x | 1 |
+| 2 | 2x | 3 |
+| 3 | 3x | 7 |
+
+- Pause before **any** placement (building, path or road), at any size, even one tile. Dry-run, place, verify, then return to speed 3 (UI 3x, timescale 7) immediately.
 - Also pause for emergencies: food or water under 2 days, a death, a fire or flood, or a badtide or drought starting while you are unprepared.
 - Never leave the game paused between turns unless the colony is in danger.
 

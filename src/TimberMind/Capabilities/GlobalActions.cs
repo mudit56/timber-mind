@@ -13,16 +13,24 @@ using UnityEngine;
 
 namespace Mudit.TimberMind.Capabilities {
   public class SpeedA : GameAction<SpeedA.In> {
-    public class In { [Req, Bounds(0, 3), Doc("UI speed index: 0 pause, 1 = 1×, 2 = 3×, 3 = 7× (fastest standard button). This is the on-screen button index, not the raw timescale.")] public int Speed { get; set; } }
+    public class In {
+      [Bounds(0, 3), Doc("UI speed index: 0 pause, 1 = 1x, 2 = 2x, 3 = 3x. The 3x button runs at timescale 7. Provide speed, button, or timescale.")] public int? Speed { get; set; }
+      [Doc("UI button label: pause, 1x, 2x or 3x. '7x' is accepted as an alias for the 3x button.")] public string Button { get; set; }
+      [Doc("SpeedManager timescale: 0, 1, 3 or 7 (not the button label). 7 is the 3x button; 3 is the 2x button.")] public int? Timescale { get; set; }
+    }
     public override string Name => "speed.set"; public override bool SupportsDryRun => true;
-    public override string Description => "Set the game's UI speed (0 pause, 1 = 1×, 2 = 3×, 3 = 7×). Speed 3 is the default when you are not placing or handling an emergency.";
+    public override string Description => "Set the game's UI speed. The on-screen buttons are labeled 1x/2x/3x but run at timescale 1/3/7. Accepts {speed:3} (index), {button:'3x'} or {timescale:7}. Returns index, uiLabel and timescale. Default when not placing or handling an emergency is the fastest button (index 3, UI '3x', timescale 7). Mapping: 0 pause/0, 1 1x/1, 2 2x/3, 3 3x/7.";
     public override string[] Tags => new[] { "core" };
+    public override object Example => new { button = "3x" };
     protected override object Run(In a, BridgeContext c, bool dry) {
+      if (!Planning.TryResolveSpeed(a.Speed, a.Button, a.Timescale, out var index, out var err))
+        throw new BridgeException(400, a.Speed == null && string.IsNullOrEmpty(a.Button) && a.Timescale == null ? "missing_field" : "bad_enum", err);
       var s = c.Get<SpeedManager>();
       var before = GameState.Speed(c);
-      var timescale = Planning.TimescaleForIndex(a.Speed);
+      var timescale = Planning.TimescaleForIndex(index);
       if (!dry) s.ChangeSpeed(timescale);
-      var after = dry ? new { index = a.Speed, timescale, label = Planning.SpeedLabel(a.Speed), paused = a.Speed == 0 } : GameState.Speed(c);
+      // ChangeSpeed is applied on the game's next late-update tick, so CurrentSpeed still holds the old value here. Compute `after` from the request.
+      var after = Planning.SpeedState(index);
       return Ok.Of(dry, new { before, after }, "speed");
     }
   }

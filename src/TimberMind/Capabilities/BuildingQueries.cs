@@ -5,6 +5,7 @@ using Mudit.TimberMind.Core;
 using UnityEngine;
 using Timberborn.BaseComponentSystem;
 using Timberborn.BlockSystem;
+using Timberborn.BlockingSystem;
 using Timberborn.Buildings;
 using Timberborn.BuilderPrioritySystem;
 using Timberborn.ConstructionSites;
@@ -20,6 +21,7 @@ using Timberborn.StatusSystem;
 using Timberborn.StockpilePrioritySystem;
 using Timberborn.Stockpiles;
 using Timberborn.WaterBuildings;
+using Timberborn.WaterSystem;
 using Timberborn.WorkSystem;
 using Timberborn.Workshops;
 using Timberborn.Characters;
@@ -67,7 +69,7 @@ namespace Mudit.TimberMind.Capabilities {
       }
       return list;
     }
-    public static bool IsNatural(BaseComponent e) => e && (e.GetComponent<LivingNaturalResource>() || (e.GetComponent<Growable>() && !e.GetComponent<Building>()));
+    public static bool IsNatural(BaseComponent e) => Nature.IsNatural(e);
     public static bool InBox(BlockObject b, int[] box) => box == null || box.Length < 4 || (b.Coordinates.x >= box[0] && b.Coordinates.y >= box[1] && b.Coordinates.x <= box[2] && b.Coordinates.y <= box[3]);
   }
 
@@ -78,13 +80,13 @@ namespace Mudit.TimberMind.Capabilities {
       [Doc("only entities with this component type name, e.g. Workplace, Manufactory, Floodgate, Stockpile, Dwelling")] public string Component { get; set; }
       public bool? Finished { get; set; } public bool? Paused { get; set; }
       [Doc("only entities with at least one active status (blocker)")] public bool? HasStatus { get; set; }
-      [Doc("axis-aligned area as 4 integers [x0,y0,x1,y1] (not a 3D box). When set, paths/levees/dams in those cells are included unless includePaths is false. Use includeNatural for trees and bushes. For a single cell, entity.at returns every entity.")] public int[] Bbox { get; set; }
+      [Doc("axis-aligned area as 4 integers [x0,y0,x1,y1] (not a 3D box). When set, paths/levees/dams in those cells are included unless includePaths is false. Use includeNatural for trees, bushes and crops (or call nature.list). For a single cell, entity.at returns every entity.")] public int[] Bbox { get; set; }
       [Bounds(1, 2000)] public int? Limit { get; set; } [Bounds(0, 100000)] public int? Offset { get; set; }
       [Doc("include paths, levees, dams and other plain blocks. Default false, except when bbox is set (a cell or area query includes those blocks so a 1-cell bbox is not empty). Does not include trees or bushes; use includeNatural.")] public bool? IncludePaths { get; set; }
-      [Doc("include trees, bushes, crops and other natural resources (default false). Independent of includePaths.")] public bool? IncludeNatural { get; set; }
+      [Doc("include trees, bushes, crops and other natural resources detected from the game's components (default false). Independent of includePaths. Prefer nature.list to inspect crop/tree/bush health.")] public bool? IncludeNatural { get; set; }
     }
     public override string Name => "buildings.list"; public override string Cost => "medium";
-    public override string Description => "List buildings (and optionally paths or natural resources) with id, template, coords, finished, paused, workers, priorities, district and statuses. Natural resources are excluded by default. bbox is [x0,y0,x1,y1]. For one cell use entity.at.";
+    public override string Description => "List buildings (and optionally paths or natural resources) with id, template, coords, finished, paused, workers, priorities, district and statuses. Natural resources (trees, bushes, crops) are excluded by default; pass includeNatural:true to include them, or use nature.list. bbox is [x0,y0,x1,y1]. For one cell use entity.at.";
     public override string[] Tags => new[] { "core", "buildings" };
     protected override object Get(In a, BridgeContext c) {
       var q = Bld.Buildings(c);
@@ -198,6 +200,58 @@ namespace Mudit.TimberMind.Capabilities {
         workerType = x.e.GetComponent<WorkplaceWorkerType>()?.WorkerType, priority = x.e.GetComponent<WorkplacePriority>()?.Priority.ToString(), paused = x.e.GetComponent<Timberborn.Buildings.PausableBuilding>()?.Paused }).ToList();
   }
 
+  public class IdleStaffedQ : Query<DistrictArg> {
+    public override string Name => "buildings.idleStaffed"; public override string Cost => "medium";
+    public override string Description => "Finished, unpaused workplaces that have assigned workers but cannot currently operate. Reasons come from the game's own active statuses (priority, notifying, or alert) and component state (BlockableObject blocked, WaterInput not underwater). No template-name lists.";
+    public override string[] Tags => new[] { "core", "buildings", "population" };
+    public override object Example => new { };
+    protected override object Get(DistrictArg a, BridgeContext c) {
+      var water = c.TryGet<IThreadSafeWaterMap>();
+      var items = new List<object>();
+      foreach (var e in c.Entities()) {
+        var w = e.GetComponent<Workplace>();
+        if (!w || !Bld.Finished(e) || w.NumberOfAssignedWorkers <= 0) continue;
+        if (a.District != null && GameState.DistrictOf(e) != a.District) continue;
+        var paused = e.GetComponent<Timberborn.Buildings.PausableBuilding>();
+        if (paused && paused.Paused) continue;
+        var reasons = new List<string>();
+        var statuses = new List<object>();
+        var sub = e.GetComponent<StatusSubject>();
+        if (sub) {
+          foreach (var st in sub.ActiveStatuses) {
+            if (!st.IsActive) continue;
+            statuses.Add(new { text = st.StatusDescription, alert = st.AlertDescription, priority = st.IsPriorityStatus, notifying = st.IsNotifying });
+            if ((st.IsPriorityStatus || st.IsNotifying || st.ShowAlert) && !string.IsNullOrEmpty(st.StatusDescription))
+              reasons.Add(st.StatusDescription);
+          }
+        }
+        var blockable = e.GetComponent<BlockableObject>();
+        bool blocked = blockable && !blockable.IsUnblocked;
+        if (blocked) reasons.Add("blocked");
+        object intake = null;
+        var input = e.GetComponent<WaterInput>();
+        if (input) {
+          var tile = input.Coordinates;
+          float depth = 0;
+          try { if (water != null) depth = water.WaterDepth(tile); } catch { }
+          bool under = false;
+          try { under = input.IsUnderwater; } catch { }
+          intake = new { x = tile.x, y = tile.y, z = tile.z, depth = Json.R(depth, 2), underwater = under };
+          if (!under) reasons.Add("noWaterAtIntake");
+        }
+        if (reasons.Count == 0) continue;
+        var ws = e.GetComponent<Workshop>();
+        items.Add(new {
+          id = BridgeContext.Id(e), template = BridgeContext.TemplateName(e), coords = BridgeContext.Coords(e),
+          assigned = w.NumberOfAssignedWorkers, desired = w.DesiredWorkers, working = ws ? ws.NumberOfWorkersWorking : (int?)null,
+          blocked, reasons, statuses, intake
+        });
+      }
+      return new { count = items.Count, items,
+        note = "These workplaces are holding workers but cannot operate. Pause them (building.setPaused) to free the workers, especially when labor is short." };
+    }
+  }
+
   public class HousingQ : Query<DistrictArg> {
     public override string Name => "housing"; public override string Description => "Dwellings with occupants and beds. totals.occupied/free/beds match summary.beds (MaxBeavers). adultSlotsPreferred is the adult/child split and can be lower than adults in the house.";
     public override string[] Tags => new[] { "population" };
@@ -251,7 +305,7 @@ namespace Mudit.TimberMind.Capabilities {
   }
 
   public class WaterStructuresQ : Query<WaterStructuresQ.In> {
-    public class In { [Doc("axis-aligned area as 4 integers [x0,y0,x1,y1] (not a 3D box). When set, paths/levees/dams in those cells are included unless includePaths is false. Use includeNatural for trees and bushes. For a single cell, entity.at returns every entity.")] public int[] Bbox { get; set; } }
+    public class In { [Doc("axis-aligned area as 4 integers [x0,y0,x1,y1] (not a 3D box). When set, paths/levees/dams in those cells are included unless includePaths is false. Use includeNatural for trees, bushes and crops (or call nature.list). For a single cell, entity.at returns every entity.")] public int[] Bbox { get; set; } }
     public override string Name => "water.structures"; public override string Cost => "medium";
     public override string Description => "Floodgates, valves, pumps, regulators with their settings.";
     public override string[] Tags => new[] { "water" };

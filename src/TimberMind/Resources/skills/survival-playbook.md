@@ -5,9 +5,16 @@
 A colony dies from **one** missing resource, not from low averages. Grow *symmetrically*: every new beaver needs water, food, a bed and a job. Never let one chain lag. Diversify, so that no single food, water source or building is a single point of failure.
 
 ## Game speed (human feedback)
-Speed 3 is the default whenever you are not actively deciding or acting.
+The default whenever you are not placing or handling an emergency is the **fastest** button: index 3, the UI's "3x", timescale 7 (`speed.set {speed:3}` or `{button:"3x"}` or `{timescale:7}`). The in-game buttons are labeled 1x/2x/3x but run at timescale 1/3/7:
 
-Pause (speed 0) before **any** placement, whether a building, a path or a road, at any size, even one tile. Dry-run, place, and verify, then return to speed 3 right away.
+| index | UI button | timescale |
+|---|---|---|
+| 0 | pause | 0 |
+| 1 | 1x | 1 |
+| 2 | 2x | 3 |
+| 3 | 3x | 7 |
+
+Pause (speed 0) before **any** placement, whether a building, a path or a road, at any size, even one tile. Dry-run, place, and verify, then return to speed 3 (UI 3x, timescale 7) right away.
 
 Also pause for emergencies: food or water under 2 days, a death, a fire or flood, or a badtide or drought starting while the colony is unprepared. Never leave the game paused between turns unless the colony is in danger.
 
@@ -34,11 +41,11 @@ Map-agnostic. Do this on every settlement, early, before the first hazard.
 1. `weather.forecast` (or `weather.current`): read **thisCycleHazard.type** (`Drought` or `Badtide`, not the internal `*Weather` id), **thisCycleHazard.durationDays**, **daysToHazard** and **daysToHazardEnd**. `cycleLength` is temperate days plus hazard days — do not treat it as the hazard length. The next cycle's type is not rolled until that cycle starts; use `nextCycle.badtideCanOccur` and `chanceForBadtide` only as a planning hint.
 2. `water.sources`: list every source with position, strength, current output and `kind`. `turnsBadDuringBadtide` means a regular fresh source that will also emit badwater during a badtide, not only dedicated `badwater` sources.
 3. `water.trace` from each important source (the ones that feed the pumps and farms). The tile list is the current downstream course — those are the cells where a dam or floodgate can cut off or divert the flow.
-4. `water.region` and `map.region` on a bbox around that path to see depth, contamination, flow and blocking objects (existing levees, dams, paths). Split large bboxes.
+4. `water.region` and `map.region` on a bbox around that path to see depth, contamination, flow and blocking objects (existing levees, dams, paths). For a whole-map look, call `water.region {summary:true}` (optional `step` for a coarser sample); it returns wet cells and per-chunk aggregates in one call. Split a full-resolution bbox without summary/step (max 16384 cells).
 5. Unlock floodgates early (budget science). Build the dam or floodgate on the traced path, upstream of the pumps and farms, *before* it is needed. Keep a clean reservoir or full tanks. Close the gates before the badtide starts; reopen them when it ends.
 6. After every hazard, run this workflow again and raise the reserve for a longer next cycle.
 
-Default play speed is UI index 3 (`speed.set {speed:3}`), which is the fastest standard button (7×). Index 2 is 3×, index 1 is 1×, 0 is pause.
+Default play speed is the fastest button: index 3, the UI's 3x, timescale 7 (`speed.set {speed:3}` or `{button:"3x"}` or `{timescale:7}`). The 2x button is timescale 3; the 1x button is timescale 1.
 
 ## Survival order (resolve top-down)
 1. **Water.** Production must exceed consumption, and stored water must cover the coming hazard. Beavers drink about 2.13 water per day each. Thirst kills in about 5–6 days.
@@ -57,14 +64,14 @@ Default play speed is UI index 3 (`speed.set {speed:3}`), which is the fastest s
 
 ## Early game (cycle 1)
 1. Pause and read the map (`summary`, `specs.templates?unlockedOnly=true`).
-2. Water pump next to clean, deep water, plus a tank. Gatherer and berries for food early. Lumberjack flag plus a cutting area of nearby trees.
+2. Water pump next to clean, deep water, plus a tank. Before placing any building with a water intake, dry-run `place` and confirm the intake is underwater (`noWaterAtIntake` / `intakeDepth`, or `water.region`). A real place is refused unless the intake is underwater or you pass `force:true`. Gatherer and berries for food early. Lumberjack flag plus a cutting area of nearby trees. Pause buildings that cannot operate (`buildings.idleStaffed`) so they do not hold a worker, especially when labor is short. Use `layout.slots` and the Layout rule in FEEDBACK: build in functional groups along a straight path spine, and extend existing paths.
 3. Paths connecting everything to the district center. Unconnected buildings show the "not connected" status in `status.alerts`.
 4. Housing (lodges) before population growth outruns beds.
 5. Farmhouse plus crops (Folktails: carrots early) on moist (irrigated) soil, near water.
 6. By the end of the first temperate season: a reserve covering the first hazard (Normal: drought of about 2–3 days; badtide 1 day in cycle 1). Then grow.
 
 ## Before every hazard (`weather.daysToHazard` ≤ 3)
-- Stockpile water and food above target. Pause non-essential consumers to save goods.
+- Check `hazard.readiness`. Fill every tank before a drought. Never pause a working pump within 2 days of a hazard. Stockpile water and food above target (beavers × hazard days × 1.3). Size tank capacity to at least 1.3 × beavers × the longest hazard length. Pause non-essential consumers to save goods.
 - **Drought:** water sources stop and surface water evaporates. Tanks are your lifeline. Use dams and floodgates to hold water in reservoirs (`floodgate.set` raises gates to keep water upstream). Irrigated farms dry out: keep crops near deep reservoirs, or accept losses.
 - **Badtide:** every water source emits badwater, including the regular fresh sources — not only dedicated badwater sources. The main river will contaminate pumps and farms unless you have already closed or diverted it upstream. Water contaminated above 50% contaminates terrain and kills plants in about 0.2–0.3 days. Close floodgates or dams on the river before the badtide starts (`floodgate.set`); also close badwater regulators. Set pumps to clean only (`pump.set {clean:true, contaminated:false}`) or pause them, and drink from a clean reservoir or full tanks. Reopen the gates once the badtide ends. Keep beavers out of badwater (contamination needs an antidote or decontamination).
 - Log a `plan` entry with the targets you are preparing for.
@@ -85,5 +92,10 @@ Default play speed is UI index 3 (`speed.set {speed:3}`), which is the fastest s
 - Forgetting that the hazard grows longer each cycle.
 - Farms on soil that dries during drought, with no stored food.
 - Pumps pulling badwater during a badtide.
+- Placing a building with a water intake where the intake is dry.
+- Leaving staffed buildings that cannot operate unpaused, so they hold workers.
+- Pausing a working pump within 2 days of a hazard, or heading into a drought with tanks not full.
+- Tank capacity below 1.3 × beavers × the longest hazard length.
+- Scattering buildings in random spots instead of grouped blocks along a straight path spine.
 - Treating only dedicated badwater sources as the threat, and leaving the main river (fed by regular fresh sources) open into the pumps and farms.
 - Unlocking floodgates too late, or failing to close them before the badtide starts (and to reopen them after it ends).

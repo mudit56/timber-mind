@@ -48,24 +48,39 @@ namespace Mudit.TimberMind.Capabilities {
       }
     }
 
-    public static string SourceKind(WaterSource src, bool currentlyBadtide) {
-      float def = DefaultContamination(src);
-      bool seasonal = src.GetComponent<HazardousWeatherWaterSource>();
+    public static string SourceKind(float def, bool seasonal, bool currentlyBadtide, float currentContamination = 0f) {
       if (def >= 0.5f || (seasonal && def >= 0.05f)) return "badwater";
-      if (currentlyBadtide && src.Contamination < 0.05f && !seasonal) return "clean";
+      if (currentlyBadtide && currentContamination < 0.05f && !seasonal) return "clean";
       return "turnsBadDuringBadtide";
     }
 
+    /// <summary>Read DefaultContamination from AllComponents (or a private spec field). Do not call GetComponents&lt;BaseComponent&gt; — the game throws.</summary>
     public static float DefaultContamination(BaseComponent src) {
-      var list = new List<BaseComponent>();
-      src.GetComponents(list);
-      foreach (var comp in list) {
-        var p = comp.GetType().GetProperty("DefaultContamination", BindingFlags.Public | BindingFlags.Instance);
-        if (p != null && (p.PropertyType == typeof(float) || p.PropertyType == typeof(double))) {
-          try { return Convert.ToSingle(p.GetValue(comp)); } catch { }
+      if (src == null) return 0f;
+      try { return DefaultContaminationOf(src.AllComponents); } catch { return 0f; }
+    }
+
+    public static float DefaultContaminationOf(IEnumerable<object> components) {
+      if (components == null) return 0f;
+      foreach (var comp in components) {
+        if (comp == null) continue;
+        var found = DefaultContaminationOn(comp);
+        if (found.HasValue) return found.Value;
+        foreach (var f in comp.GetType().GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)) {
+          object sv;
+          try { sv = f.GetValue(comp); } catch { continue; }
+          if (sv == null || ReferenceEquals(sv, comp)) continue;
+          found = DefaultContaminationOn(sv);
+          if (found.HasValue) return found.Value;
         }
       }
       return 0f;
+    }
+
+    static float? DefaultContaminationOn(object o) {
+      var p = o.GetType().GetProperty("DefaultContamination", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+      if (p == null || (p.PropertyType != typeof(float) && p.PropertyType != typeof(double))) return null;
+      try { return Convert.ToSingle(p.GetValue(o)); } catch { return null; }
     }
 
     public static IList<string> ActiveInHazards(HazardousWeatherWaterSource seasonal) {
@@ -98,6 +113,7 @@ namespace Mudit.TimberMind.Capabilities {
           ? (bo ? new[] { new[] { bo.Coordinates.x, bo.Coordinates.y, bo.Coordinates.z } } : Array.Empty<int[]>())
           : src.Coordinates.Select(p => new[] { p.x, p.y, p.z }).ToArray();
         var origin = coords.Length > 0 ? coords[0] : (bo ? new[] { bo.Coordinates.x, bo.Coordinates.y, bo.Coordinates.z } : new[] { 0, 0, 0 });
+        var def = WaterMap.DefaultContamination(src);
         items.Add(new {
           id = BridgeContext.Id(e), template = BridgeContext.TemplateName(e),
           x = origin[0], y = origin[1], z = origin.Length > 2 ? origin[2] : 0,
@@ -105,8 +121,8 @@ namespace Mudit.TimberMind.Capabilities {
           specifiedStrength = Json.R(src.SpecifiedStrength, 2),
           currentOutput = Json.R(src.CurrentStrength, 2),
           contamination = Json.R(src.Contamination, 3),
-          defaultContamination = Json.R(WaterMap.DefaultContamination(src), 3),
-          kind = WaterMap.SourceKind(src, badtide),
+          defaultContamination = Json.R(def, 3),
+          kind = WaterMap.SourceKind(def, seasonal, badtide, src.Contamination),
           active = src.CurrentStrength > 0.001f,
           seasonal = (bool)seasonal,
           activeInHazards = WaterMap.ActiveInHazards(seasonal)
@@ -119,37 +135,95 @@ namespace Mudit.TimberMind.Capabilities {
 
   public class WaterRegionQ : Query<WaterRegionQ.In> {
     public class In {
-      [Req, Doc("axis-aligned area as 4 integers [x0,y0,x1,y1]")] public int[] Bbox { get; set; }
+      [Doc("axis-aligned area as 4 integers [x0,y0,x1,y1]. Omit with summary=true or step>1 to scan the whole map.")] public int[] Bbox { get; set; }
+      [Bounds(1, 64), Doc("sample every Nth cell for a coarse scan (1 = every cell). Use this or summary=true for a whole-map call.")] public int? Step { get; set; }
+      [Doc("return only wet cells plus per-chunk aggregates, not packed per-tile arrays. bbox may be omitted (the whole map). One call can cover the map.")] public bool? Summary { get; set; }
+      [Bounds(2, 64), Doc("chunk size in cells for summary aggregates (default 16)")] public int? Chunk { get; set; }
     }
-    public override string Name => "water.region"; public override string Cost => "medium";
-    public override string Description => "Per-tile terrain height, water depth, contamination (0..1) and flow vector for a bbox, as packed row-major arrays (y, then x). Split large areas (max 16384 cells).";
+    public override string Name => "water.region"; public override string Cost => "high";
+    public override string Description => "Water depth, contamination and flow. Default: packed per-tile arrays for a bbox (max 16384 cells). For a whole-map scan, pass summary=true (wet cells + per-chunk aggregates; bbox optional) and/or step=N to sample every Nth cell.";
     public override string[] Tags => new[] { "core", "water", "map" };
-    public override object Example => new { bbox = new[] { 10, 10, 40, 40 } };
+    public override object Example => new { summary = true };
     protected override object Get(In a, BridgeContext c) {
       var map = c.Get<MapSize>().TerrainSize;
-      if (!Planning.TryBbox(a.Bbox, map.x, map.y, WaterMap.MaxRegionCells, out var x0, out var y0, out var x1, out var y1, out var err))
+      bool summary = a.Summary == true;
+      int step = a.Step ?? 1; if (step < 1) step = 1;
+      int chunk = a.Chunk ?? 16; if (chunk < 2) chunk = 16;
+      int[] bbox = a.Bbox;
+      if (bbox == null) {
+        if (!summary && step <= 1) throw new BridgeException(400, "missing_field", "bbox is required unless summary=true or step>1 (those can omit bbox to scan the whole map)");
+        bbox = new[] { 0, 0, Math.Max(0, map.x - 1), Math.Max(0, map.y - 1) };
+      }
+      int maxCells = (summary || step > 1) ? 0 : WaterMap.MaxRegionCells;
+      if (!Planning.TryBbox(bbox, map.x, map.y, maxCells, out var x0, out var y0, out var x1, out var y1, out var err))
         throw new BridgeException(400, "bad_bbox", err);
-      int w = Planning.Width(x0, x1), h = Planning.Width(y0, y1), n = w * h;
+      int w = Planning.Width(x0, x1), h = Planning.Width(y0, y1);
+      int sw = (w + step - 1) / step, sh = (h + step - 1) / step, n = sw * sh;
+      if (!summary && n > WaterMap.MaxRegionCells)
+        throw new BridgeException(400, "bad_bbox", $"sampled grid is {n} cells; raise step or enable summary=true (max {WaterMap.MaxRegionCells} without summary)");
       var water = c.Get<IThreadSafeWaterMap>();
       var terrain = c.Get<ITerrainService>();
-      var height = new int[n];
-      var depth = new float[n];
-      var cont = new float[n];
-      var flowX = new float[n];
-      var flowY = new float[n];
       var wet = new List<object>();
-      for (int y = y0; y <= y1; y++)
-      for (int x = x0; x <= x1; x++) {
-        int i = Planning.Index(x, y, x0, y0, w);
-        WaterMap.Sample(water, terrain, x, y, out height[i], out var d, out var co, out var fx, out var fy, out var z);
-        depth[i] = Json.R(d, 2); cont[i] = Json.R(co, 3); flowX[i] = Json.R(fx, 3); flowY[i] = Json.R(fy, 3);
-        if (d > 0.001f) wet.Add(new { x, y, z, depth = depth[i], contamination = cont[i], flow = new[] { flowX[i], flowY[i] } });
+      int[] height = null; float[] depth = null, cont = null, flowX = null, flowY = null;
+      if (!summary) {
+        height = new int[n]; depth = new float[n]; cont = new float[n]; flowX = new float[n]; flowY = new float[n];
+      }
+      int chunksX = (w + chunk - 1) / chunk, chunksY = (h + chunk - 1) / chunk;
+      var chunkWet = new int[chunksX * chunksY];
+      var chunkMaxD = new float[chunksX * chunksY];
+      var chunkSumD = new float[chunksX * chunksY];
+      var chunkMaxC = new float[chunksX * chunksY];
+      var chunkSumC = new float[chunksX * chunksY];
+      var chunkCells = new int[chunksX * chunksY];
+      for (int y = y0; y <= y1; y += step)
+      for (int x = x0; x <= x1; x += step) {
+        WaterMap.Sample(water, terrain, x, y, out var ht, out var d, out var co, out var fx, out var fy, out var z);
+        int cx = (x - x0) / chunk, cy = (y - y0) / chunk;
+        int ci = cy * chunksX + cx;
+        chunkCells[ci]++;
+        if (d > 0.001f) {
+          chunkWet[ci]++; chunkSumD[ci] += d; if (d > chunkMaxD[ci]) chunkMaxD[ci] = d;
+          chunkSumC[ci] += co; if (co > chunkMaxC[ci]) chunkMaxC[ci] = co;
+          wet.Add(new { x, y, z, depth = Json.R(d, 2), contamination = Json.R(co, 3), flow = new[] { Json.R(fx, 3), Json.R(fy, 3) } });
+        }
+        if (!summary) {
+          int i = Planning.Index(x, y, x0, y0, sw); // wrong if step>1 — use sample indices
+          int sx = (x - x0) / step, sy = (y - y0) / step;
+          i = sy * sw + sx;
+          height[i] = ht; depth[i] = Json.R(d, 2); cont[i] = Json.R(co, 3); flowX[i] = Json.R(fx, 3); flowY[i] = Json.R(fy, 3);
+        }
+      }
+      var chunks = new List<object>(chunksX * chunksY);
+      for (int cy = 0; cy < chunksY; cy++)
+      for (int cx = 0; cx < chunksX; cx++) {
+        int ci = cy * chunksX + cx;
+        int cx0 = x0 + cx * chunk, cy0 = y0 + cy * chunk;
+        int cx1 = Math.Min(x1, cx0 + chunk - 1), cy1 = Math.Min(y1, cy0 + chunk - 1);
+        int wc = chunkWet[ci];
+        chunks.Add(new {
+          bbox = new[] { cx0, cy0, cx1, cy1 }, samples = chunkCells[ci], wetCount = wc,
+          maxDepth = Json.R(chunkMaxD[ci], 2), meanDepth = wc > 0 ? Json.R(chunkSumD[ci] / wc, 2) : 0f,
+          maxContamination = Json.R(chunkMaxC[ci], 3), meanContamination = wc > 0 ? Json.R(chunkSumC[ci] / wc, 3) : 0f
+        });
+      }
+      if (summary) {
+        return new {
+          mode = "summary", step, chunk, bbox = new[] { x0, y0, x1, y1 },
+          width = w, height = h, samples = n, wetCount = wet.Count, wet,
+          chunksX, chunksY, chunks,
+          note = "Whole-map or large-area scan: wet lists every sampled cell with water; chunks are aggregates. Raise step to thin the wet list."
+        };
       }
       return new {
-        bbox = new[] { x0, y0, x1, y1 }, width = w, height = h, count = n, encoding = "row-major arrays (y then x); index=(y-y0)*width+(x-x0)",
+        mode = step > 1 ? "coarse" : "grid", step, bbox = new[] { x0, y0, x1, y1 },
+        width = sw, height = sh, count = n,
+        encoding = step > 1
+          ? "row-major sampled arrays (y then x); index=(sampleY)*width+(sampleX); sample at x0+sampleX*step, y0+sampleY*step"
+          : "row-major arrays (y then x); index=(y-y0)*width+(x-x0)",
         terrainHeight = height, depth, contamination = cont, flowX, flowY,
         terrainHeightRle = Planning.Rle(height),
-        wetCount = wet.Count, wet
+        wetCount = wet.Count, wet,
+        chunks
       };
     }
   }
@@ -174,7 +248,7 @@ namespace Mudit.TimberMind.Capabilities {
       if (!string.IsNullOrEmpty(a.Source)) {
         var e = c.Entity(a.Source);
         var src = e.GetComponent<WaterSource>() ?? throw new BridgeException(409, "wrong_entity", "entity is not a water source");
-        sourceInfo = new { id = a.Source, template = BridgeContext.TemplateName(e), kind = WaterMap.SourceKind(src, false) };
+        sourceInfo = new { id = a.Source, template = BridgeContext.TemplateName(e), kind = WaterMap.SourceKind(WaterMap.DefaultContamination(src), e.GetComponent<HazardousWeatherWaterSource>(), false, src.Contamination) };
         if (!src.Coordinates.IsDefaultOrEmpty)
           foreach (var p in src.Coordinates) starts.Add(new[] { p.x, p.y });
         else {
