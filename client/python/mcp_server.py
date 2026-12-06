@@ -21,54 +21,40 @@ sys.path.insert(0, HERE)
 from timbermind import TimberMind, TimberMindError  # noqa: E402
 import wiki  # noqa: E402
 
-INSTRUCTIONS = """You are playing Timberborn through Timber Mind. Follow this loop:
+INSTRUCTIONS = """You are playing Timberborn through Timber Mind. Survival first: a colony dies from ONE missing resource, usually water or food during a drought or badtide that grew longer than you planned for.
 
-1. Before acting, read the start-here skill, the survival-playbook skill, FEEDBACK (human-feedback rules), and the cross-game lessons. Never skip the lessons.
-2. For any building or mechanic, check the live wiki first (timbermind_wiki_search / timbermind_wiki_page). Bundled knowledge pages are an offline snapshot; use them only if the wiki is unreachable.
-3. Read the colony summary, then plan. Log each non-trivial decision to the ledger BEFORE you act, with reasoning and a measurable expectedImpact.
-4. Game speed (human feedback): the default whenever you are not placing or handling an emergency is the FASTEST button — index 3, the UI's "3x", timescale 7 (`speed.set {speed:3}` or {button:"3x"} or {timescale:7}). The in-game buttons are labeled 1x/2x/3x but run at timescale 1/3/7:
+Session start: call timbermind_start. It returns the lessons that apply to this faction and difficulty (read every one; never skip the lessons), your prediction calibration, the hazard outlook and the first turn status. Then read the start-here skill (and survival-playbook, FEEDBACK when unsure).
+
+Every decision loop:
+1. timbermind_turn (one call). Work its nextSteps top-down: CRITICAL, then FIX, then the badtide gate step, then growth advice (freeze | hold | grow), then PLAN items.
+2. Log non-trivial decisions BEFORE acting with timbermind_ledger_add: reasoning, a measurable expectedImpact, and expect (e.g. [{metric:"water.daysLeft", op:">=", value:7, withinDays:2}]). The mod closes those entries itself.
+3. Act. Batch related placements in one pause.
+4. Return to the 3x button and call timbermind_turn again after about half a game day.
+
+Hazards ramp every cycle (Hard: up to 15–30 days). Size storage for hazard.outlook's planningDays, not for the last hazard. hazard.readiness counts tanks plus clean reservoir water near pumps (1 tile × 1 m ≈ 5 water) and adds crop regrowth to the food need. The in-game watchdog slows or pauses the game on emergencies even between your turns; watchdog events appear in timbermind_turn.
+
+Exact numbers: prefer the game's own data (specs.goods, specs.recipes, specs.templates, specs.plantables). Use the live wiki (timbermind_wiki_search / timbermind_wiki_page) for strategy or an unfamiliar building or mechanic; bundled knowledge pages are an offline snapshot.
+
+Human feedback rules (FEEDBACK skill; follow them like game-over lessons):
+- Game speed: the default whenever you are not placing or handling an emergency is the FASTEST button: index 3, the UI's "3x", timescale 7 (speed.set {speed:3}, {button:"3x"} or {timescale:7}). The buttons are labeled 1x/2x/3x but run at timescale 1/3/7:
 index | UI button | timescale
 0 | pause | 0
 1 | 1x | 1
 2 | 2x | 3
 3 | 3x | 7
-Pause before ANY placement — a building, a path or a road, at any size, even one tile. Dry-run, place, verify (new id, entrance path), then return to speed 3 (UI 3x, timescale 7) right away. Also pause for emergencies (food or water under 2 days, a death, a fire or flood, a badtide or drought starting while unprepared). Never leave the game paused between turns unless the colony is in danger.
-5. About every in-game day, or as soon as the effect is visible, fill in observedImpact and outcome on pending ledger entries. The same daily check must track the population trend (human feedback): keep spare housing just ahead of food and water capacity so the population grows steadily and replaces beavers lost to old age.
-6. Hazard planning from day 1 (human feedback): on hard difficulty, a badtide or drought can arrive any cycle. Early in the game, scout where water enters the map and the badwater sources, and plan dams, levees and floodgates to divert a badtide away from the pumps and farms before it's needed. Keep the clean-water tanks full. After every hazard, prepare for the next one right away.
-7. Badtide from fresh sources (human feedback): during a badtide, the regular fresh water sources ALSO emit badwater, not only the dedicated badwater sources. The main river does not stay clean. From early in the game, use water.sources, water.trace and weather.forecast (thisCycleHazard.type is Drought or Badtide even in temperate weather; do not read cycleLength as the hazard length). Trace the main river from its source(s) to the pumps and farms, and plan a dam or floodgate upstream to cut off or divert that flow during a badtide. Keep a clean reservoir or full tanks. Unlock floodgates early (budget science). Close the gates before the badtide starts, and reopen them once it ends. Default play speed is the fastest button (index 3, UI 3x, timescale 7).
-8. Water intake, layout and idle workplaces (human feedback): before placing a building with a water intake, dry-run place and check the noWaterAtIntake warning and intakeDepth (or water.region; use summary=true or step for a whole-map scan). Do not place unless the intake is underwater, or pass force:true if you really mean to. On a dry-run, use pathTilesNeeded and suggestedPath (a straight or L-shaped line) and layout.slots to keep paths short and straight. Build in functional groups (housing, food, water, industry blocks) along a grid or spine; extend existing straight paths; keep the layout symmetric where the terrain allows. Pause finished buildings that cannot currently operate (buildings.idleStaffed) so they do not hold a worker, especially when workers are short. Reasons come from the game's own statuses and component state. Night or commuting is not the same as "can't operate." Use nature.list for crops, trees and bushes (buildings.list excludes them unless includeNatural is true).
-9. Hazard readiness (human feedback): fill every tank before a drought. Never pause a working pump within 2 days of a hazard. Size tank capacity to at least 1.3 × beavers × the longest hazard length. Check with hazard.readiness, which alerts when the reserve is short, tanks are not full, or a working pump is paused within 2 days of a hazard (or during one).
-10. On a game over or a big mistake, write a lesson with a concrete rule. When the player gives feedback, record a lesson with source="human", importance 95+, pinned.
+- Pause before ANY placement: a building, a path or a road, at any size, even one tile. Dry-run, place, verify (new id, entrance on a path), then return to speed 3 right away. To stay fast, do all of a turn's placements inside that one pause (batch, placeLine, placeRect). Also pause for emergencies (food or water under 2 days, a death, a fire or flood, a badtide or drought starting while unprepared). Never leave the game paused between turns unless the colony is in danger.
+- Population planning: keep spare housing just ahead of food and water capacity so the population grows steadily and replaces beavers lost to old age; track the population trend every day. Free beds drive births: obey turn.status growth advice.
+- Hazard planning from day 1: on hard difficulty a badtide or drought can arrive any cycle. Early on, scout where water enters the map and the badwater sources, and plan dams, levees and floodgates to divert a badtide away from the pumps and farms before it is needed. Keep the clean-water tanks full. After every hazard, prepare for the next one right away.
+- Badtide from fresh sources: during a badtide the regular fresh water sources ALSO emit badwater, not only the dedicated badwater sources. The main river does not stay clean. Trace it (water.sources, water.trace) to the pumps and farms and put a dam or floodgate upstream; unlock floodgates early. Close the gates before the badtide starts and reopen them once it ends. Set pumps clean-only.
+- Water intake, layout, idle workplaces: dry-run any building with a water intake and check noWaterAtIntake and intakeDepth. Build in functional groups along straight path spines (layout.slots, pathTilesNeeded, suggestedPath); extend existing paths. Pause buildings that cannot operate (buildings.idleStaffed) so they do not hold workers.
+- Hazard readiness: fill every tank before a drought. Never pause a working pump within 2 days of a hazard. Reserves use a 1.3 margin; check hazard.readiness.
+
+On a game over or a big mistake, write a lesson with a concrete numeric rule. When the player gives feedback, record a lesson with source=human (importance 95+, pinned) and add it to FEEDBACK.
 """
 
-PROMPT_TEXT = """Start a Timber Mind play session for this Timberborn settlement.
+PROMPT_TEXT = """Start a Timber Mind play session for this Timberborn settlement. Call timbermind_start first, then follow the loop below.
 
-Read these first (MCP resources or tools): timbermind://skill/start-here, timbermind://skill/survival-playbook, timbermind://skill/FEEDBACK, and timbermind://lessons. Then call timbermind_start and read the summary.
-
-Follow the survival playbook (water and food reserves before growth). Check the live wiki (timbermind_wiki_search / timbermind_wiki_page) before relying on bundled knowledge for a building or mechanic.
-
-Log each decision to the ledger before you act. Dry-run every placement.
-
-Game speed (human feedback): the default whenever you are not placing or handling an emergency is the FASTEST button — index 3, the UI's "3x", timescale 7 (`speed.set {speed:3}` or {button:"3x"} or {timescale:7}). The in-game buttons are labeled 1x/2x/3x but run at timescale 1/3/7:
-index | UI button | timescale
-0 | pause | 0
-1 | 1x | 1
-2 | 2x | 3
-3 | 3x | 7
-Pause before any placement (building, path or road), even one tile; dry-run, place, verify, then return to speed 3 (UI 3x, timescale 7) immediately. Pause for emergencies (food or water under 2 days, a death, a fire or flood, an unprepared hazard). Do not leave the game paused between turns unless the colony is in danger.
-
-Close pending ledger outcomes about every in-game day (or when the effect is visible). The same daily check must track the population trend (human feedback): keep spare housing just ahead of food and water capacity so the population grows steadily and replaces beavers lost to old age.
-
-Hazard planning from day 1 (human feedback): on hard difficulty, a badtide or drought can arrive any cycle. Early in the game, scout where water enters the map and the badwater sources, and plan dams, levees and floodgates to divert a badtide away from the pumps and farms before it's needed. Keep the clean-water tanks full. After every hazard, prepare for the next one right away.
-
-Badtide from fresh sources (human feedback): during a badtide, the regular fresh water sources ALSO emit badwater, not only the dedicated badwater sources. The main river does not stay clean. From early in the game, use water.sources, water.trace and weather.forecast (thisCycleHazard.type is Drought or Badtide even in temperate weather; do not read cycleLength as the hazard length). Trace the main river from its source(s) to the pumps and farms, and plan a dam or floodgate upstream to cut off or divert that flow during a badtide. Keep a clean reservoir or full tanks. Unlock floodgates early (budget science). Close the gates before the badtide starts, and reopen them once it ends. Default play speed is the fastest button (index 3, UI 3x, timescale 7).
-
-Water intake, layout and idle workplaces (human feedback): before placing a building with a water intake, dry-run place and check the noWaterAtIntake warning and intakeDepth (or water.region; use summary=true or step for a whole-map scan). Do not place unless the intake is underwater, or pass force:true if you really mean to. Use pathTilesNeeded, suggestedPath and layout.slots. Build in functional groups along a straight path spine; extend existing paths. Pause buildings that cannot operate (buildings.idleStaffed) so they do not hold a worker. Use nature.list for crops, trees and bushes.
-
-Hazard readiness (human feedback): fill every tank before a drought. Never pause a working pump within 2 days of a hazard. Size tank capacity to at least 1.3 × beavers × the longest hazard length. Check with hazard.readiness.
-
-Record player feedback as a lesson with source=human.
-"""
+""" + INSTRUCTIONS
 
 
 def _tools_path():
@@ -188,10 +174,44 @@ def _wiki_page(a):
         return r
 
 
+_STATE = {"since": 0}
+
+
+def _turn(a):
+    args = {}
+    if a.get("district"):
+        args["district"] = a["district"]
+    args["since"] = a["since"] if a.get("since") is not None else _STATE["since"]
+    r = tm.query("turn.status", **args)
+    if isinstance(r, dict) and isinstance(r.get("eventSeq"), int):
+        _STATE["since"] = r["eventSeq"]
+    return r
+
+
+def _start():
+    out = {"ai": tm.ai()}
+    summary = tm.summary()
+    faction = ((summary or {}).get("faction") or {}).get("id") if isinstance(summary, dict) else None
+    difficulty = ((summary or {}).get("hazardOutlook") or {}).get("difficulty") if isinstance(summary, dict) else None
+    filters = {k: v for k, v in {"faction": faction, "difficulty": difficulty, "limit": 30}.items() if v}
+    out["context"] = {"settlement": summary.get("settlement") if isinstance(summary, dict) else None, "faction": faction, "difficulty": difficulty}
+    out["lessons"] = tm.lessons(**filters)
+    for key, fn in (("calibration", lambda: tm.query("ledger.calibration")),
+                    ("outlook", lambda: tm.query("hazard.outlook")),
+                    ("turn", lambda: _turn({"since": 0}))):
+        try:
+            out[key] = fn()
+        except TimberMindError as e:
+            out[key] = {"error": e.error}
+    return out
+
+
 def call(name, a):
     a = dict(a or {})
     if name == "timbermind_start":
-        return {"ai": tm.ai(), "lessons": tm.lessons(), "summary": tm.summary()}
+        return _start()
+    if name == "timbermind_turn":
+        return _turn(a)
     if name == "timbermind_capabilities":
         return tm.capabilities(a.get("kind"), a.get("tag"), a.get("implemented"))
     if name == "timbermind_query":
@@ -310,7 +330,7 @@ def handle(msg):
         send({"jsonrpc": "2.0", "id": mid, "result": {
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
-            "serverInfo": {"name": "timber-mind", "version": "0.1.3"},
+            "serverInfo": {"name": "timber-mind", "version": "0.2.0"},
             "instructions": INSTRUCTIONS,
         }})
         return

@@ -29,11 +29,16 @@ namespace Mudit.TimberMind.Capabilities {
         science = c.Get<Timberborn.ScienceSystem.ScienceService>().SciencePoints,
         population = GameState.Population(GameState.GlobalPop(c)),
         wellbeing = GameState.Wellbeing(c, dc),
-        forecast = GameState.Forecast(c, dc),
+        forecast = GameState.Forecast(c, dc, false),
+        hazardOutlook = OutlookBrief(c),
         stocks, alertsCount = alerts, underpoweredNetworks = unpowered,
         districts = GameState.Districts(c).Select(d => new { id = BridgeContext.Id(d), name = d.DistrictName }).ToList(),
-        hints = new[] { "GET /bridge/query/status.alerts for blockers", "GET /bridge/ai/lessons before big decisions", "Log decisions: POST /bridge/ledger/entry" }
+        hints = new[] { "GET /bridge/query/turn.status once per decision loop (summary + readiness + events + pending ledger)", "GET /bridge/query/status.alerts for blockers", "Log decisions with expect: POST /bridge/ledger/entry" }
       };
+    }
+    static object OutlookBrief(BridgeContext c) {
+      try { var o = GameState.Outlook(c); return new { o.difficulty, o.source, o.worstCaseNextDays, o.fullLengthMaxDays, o.cyclesUntilFullLength, o.badtidePossibleNextCycle }; }
+      catch (System.Exception e) { return new { error = e.Message }; }
     }
   }
 
@@ -92,13 +97,13 @@ namespace Mudit.TimberMind.Capabilities {
   public class HazardReadinessQ : Query<HazardReadinessQ.In> {
     public class In {
       [EntityId] public string District { get; set; }
-      [Bounds(1, 3), Doc("safety margin applied to beavers × hazard days (default 1.3)")] public float? Margin { get; set; }
+      [Bounds(1, 3), Doc("safety margin applied to beavers × hazard days (default from config reserveMargin, 1.3)")] public float? Margin { get; set; }
     }
     public override string Name => "hazard.readiness"; public override string Cost => "medium";
-    public override string Description => "Compare stored water and food with beavers × the upcoming or current hazard days (plus a 1.3 margin), check tank capacity against 1.3 × beavers × the longest known hazard, and list paused working pumps. Alerts fire when the reserve is short, tanks are not full, or a working pump is paused within 2 days of a hazard (or during one).";
+    public override string Description => "The hazard checklist in one call. Water need = beavers × 2.12 × hazard days × margin; food need adds crop regrowth days when crops die before the hazard ends. Counts usable clean reservoir water around pump intakes. Storage is sized for NEXT cycle's worst-case hazard (hazards ramp up each cycle; see hazard.outlook). Uses the measured stock trend to warn early when reserves will not be ready by the hazard. Lists pumps (paused, contaminated intake), crops at risk, a checklist, alerts (critical/high/medium) and growth advice (grow | hold | freeze). Reserve alerts escalate within 3 days of a hazard.";
     public override string[] Tags => new[] { "core", "ai", "survival", "water" };
     public override object Example => new { margin = 1.3 };
-    protected override object Get(In a, BridgeContext c) => GameState.Readiness(c, GameState.District(c, a.District), a.Margin ?? 1.3f);
+    protected override object Get(In a, BridgeContext c) => GameState.ReadinessReport(c, GameState.District(c, a.District), a.Margin ?? TimberMindConfig.Current.reserveMargin);
   }
   public class EventsQ : Query<EventsQ.In> {
     public class In { [Doc("return events with seq > since")] public long Since { get; set; } [Bounds(1, 1000)] public int? Limit { get; set; } }

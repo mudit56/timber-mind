@@ -168,6 +168,18 @@ if (ctor != null) {
   Check("PositionedEntrance.DoorstepCoordinates is inward and must not be used as the path hint", pe != null && pe.DoorstepCoordinates != pe.Coordinates);
 } else Check("Blocks private constructor available for doorstep test", false);
 
+// --- survival upgrade: new capabilities are registered, implemented and schema-valid ---
+foreach (var n in new[] { "turn.status", "hazard.outlook", "reservoirs", "district.goodHistory", "watchdog.status", "watchdog.set", "placeLine", "placeRect", "ledger.evaluate", "ledger.calibration" })
+  Check("implemented " + n, reg.All.Any(c => c.Name == n && c.Implemented));
+Check("ledger.add schema has expect", (reg.Describe(reg.All.First(c => c.Name == "ledger.add"))["input"]?["properties"] as JObject)?.Property("expect") != null);
+Check("lessons.list schema has faction and difficulty", (reg.Describe(reg.All.First(c => c.Name == "lessons.list"))["input"]?["properties"] as JObject) is JObject llp && llp.Property("faction") != null && llp.Property("difficulty") != null);
+Check("lessons.add scope enum", Codes(V(typeof(LessonsAddA.In), "{\"title\":\"t\",\"lesson\":\"l\",\"scope\":\"galaxy\"}")) == "bad_enum");
+Check("placeLine valid", V(typeof(PlaceLineA.In), "{\"template\":\"Path\",\"from\":[1,2],\"to\":[5,2]}").Count == 0);
+Check("placeRect needs bbox", Codes(V(typeof(PlaceRectA.In), "{\"template\":\"Levee\"}")) == "missing_field");
+Check("turn.status since accepts a big seq", V(typeof(TurnStatusQ.In), "{\"since\":123456}").Count == 0);
+Check("watchdog.set slowSpeed bounded", Codes(V(typeof(WatchdogSetA.In), "{\"slowSpeed\":7}")) == "out_of_range");
+Check("readiness math is shared with the pure module", GameState.WaterPerBeaverDay == SurvivalConstants.WaterPerBeaverDay);
+
 HttpSmoke.Run(Check);
 Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED");
 return fails;

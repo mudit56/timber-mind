@@ -110,9 +110,19 @@ def test_initialize_and_prompts():
             "fresh water sources ALSO emit badwater" in inst and "not only the dedicated badwater sources" in inst and "Close the gates before the badtide starts" in inst,
         )
 
+        check("instructions: one-call turn loop", "timbermind_turn" in inst and "nextSteps" in inst)
+        check("instructions: structured expectations", "expect" in inst and "withinDays" in inst)
+        check("instructions: plan for the hazard ramp", "planningDays" in inst and "ramp" in inst)
+        check("instructions: game data before wiki for numbers", "specs.goods" in inst)
+        check("instructions: speed table appears once", inst.count("3 | 3x | 7") == 1)
+
         tools = mcp.rpc("tools/list")["result"]["tools"]
         names = [t["name"] for t in tools]
-        for need in ("timbermind_start", "timbermind_query", "timbermind_action", "timbermind_lesson_add", "timbermind_wiki_search", "timbermind_wiki_page"):
+        la = next(t for t in tools if t["name"] == "timbermind_ledger_add")
+        check("ledger_add tool accepts expect", "expect" in la["inputSchema"]["properties"])
+        lt = next(t for t in tools if t["name"] == "timbermind_lessons")
+        check("lessons tool filters by faction and difficulty", "faction" in lt["inputSchema"]["properties"] and "difficulty" in lt["inputSchema"]["properties"])
+        for need in ("timbermind_start", "timbermind_turn", "timbermind_query", "timbermind_action", "timbermind_lesson_add", "timbermind_wiki_search", "timbermind_wiki_page"):
             check("tools/list has " + need, need in names)
 
         prompts = mcp.rpc("prompts/list")["result"]["prompts"]
@@ -304,6 +314,78 @@ def test_lan_strips_origin():
         httpd.shutdown()
 
 
+def test_turn_and_start_with_fake_game():
+    print("turn cursor + start filters lessons (fake game)")
+    import http.server
+    import threading
+    import urllib.parse
+
+    seen = []
+
+    class Game(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, obj):
+            body = json.dumps(obj).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _body(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            return json.loads(self.rfile.read(n) or b"{}") if n else {}
+
+        def do_GET(self):
+            u = urllib.parse.urlparse(self.path)
+            seen.append(("GET", u.path, dict(urllib.parse.parse_qsl(u.query))))
+            if u.path == "/bridge/ai":
+                self._send({"ok": True, "skills": ["start-here"], "knowledge": []})
+            elif u.path == "/bridge/ledger/lessons":
+                self._send({"ok": True, "result": {"lessons": [], "context": dict(urllib.parse.parse_qsl(u.query))}})
+            else:
+                self._send({"ok": False, "error": {"code": "unknown_route", "message": u.path}})
+
+        def do_POST(self):
+            u = urllib.parse.urlparse(self.path)
+            body = self._body()
+            seen.append(("POST", u.path, body))
+            name = u.path.rsplit("/", 1)[-1]
+            if name == "summary":
+                self._send({"ok": True, "result": {"settlement": "Test", "faction": {"id": "Folktails"}, "hazardOutlook": {"difficulty": "Hard"}}})
+            elif name == "turn.status":
+                self._send({"ok": True, "result": {"eventSeq": 41 + len([x for x in seen if x[1].endswith("turn.status")]), "nextSteps": ["x"]}})
+            elif name in ("ledger.calibration", "hazard.outlook"):
+                self._send({"ok": True, "result": {"name": name}})
+            else:
+                self._send({"ok": False, "error": {"code": "not_found", "message": name}})
+
+    port = unused_port()
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", port), Game)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    mcp = Mcp(env={"TIMBERMIND_URL": "http://127.0.0.1:%s" % port})
+    try:
+        r = mcp.rpc("tools/call", {"name": "timbermind_start", "arguments": {}}, mid=2)["result"]
+        body = json.loads(r["content"][0]["text"])
+        check("start returns context from summary", body.get("context", {}).get("faction") == "Folktails" and body["context"].get("difficulty") == "Hard", json.dumps(body)[:300])
+        lq = [x for x in seen if x[1] == "/bridge/ledger/lessons"]
+        check("start asks only for lessons of this faction and difficulty", lq and lq[-1][2].get("faction") == "Folktails" and lq[-1][2].get("difficulty") == "Hard" and lq[-1][2].get("limit") == "30", str(lq))
+        check("start includes calibration, outlook and the first turn", "calibration" in body and "outlook" in body and "turn" in body)
+        first_turn_since = [x for x in seen if x[1].endswith("turn.status")][0][2].get("since")
+        check("first turn starts from event 0", first_turn_since == 0)
+        mcp.rpc("tools/call", {"name": "timbermind_turn", "arguments": {}}, mid=3)
+        turns = [x for x in seen if x[1].endswith("turn.status")]
+        check("turn remembers the event cursor", turns[-1][2].get("since") == 42, str(turns))
+        mcp.rpc("tools/call", {"name": "timbermind_turn", "arguments": {"since": 5}}, mid=4)
+        turns = [x for x in seen if x[1].endswith("turn.status")]
+        check("explicit since overrides the cursor", turns[-1][2].get("since") == 5)
+    finally:
+        mcp.close()
+        httpd.shutdown()
+
+
 def main():
     print("Timber Mind MCP tests")
     test_initialize_and_prompts()
@@ -312,6 +394,7 @@ def main():
     test_wiki_live_and_cache()
     test_wiki_offline_fallback()
     test_lan_strips_origin()
+    test_turn_and_start_with_fake_game()
     print("%s checks, %s failed" % (RAN, FAILED))
     return 1 if FAILED else 0
 

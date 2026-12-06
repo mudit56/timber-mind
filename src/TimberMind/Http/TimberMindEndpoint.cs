@@ -111,7 +111,7 @@ namespace Mudit.TimberMind.Http {
         case "config":
           if (m == "POST" && Get(q, "reload") == "true") TimberMindConfig.Reload();
           var c = TimberMindConfig.Current;
-          await Json(http, 200, new { ok = true, result = new { path = TimberMindConfig.FilePath, c.autoStartHttpApi, c.allowDev, tokenSet = !string.IsNullOrEmpty(c.token), c.maxEntriesPerSettlement, c.maxLessons, c.mainThreadTimeoutMs, c.maxBatchItems } }); return;
+          await Json(http, 200, new { ok = true, result = new { path = TimberMindConfig.FilePath, c.autoStartHttpApi, c.allowDev, tokenSet = !string.IsNullOrEmpty(c.token), c.maxEntriesPerSettlement, c.maxLessons, c.mainThreadTimeoutMs, c.maxBatchItems, c.watchdog, c.watchdogPauseOnCritical, c.watchdogSlowSpeed, c.hazardReviews, c.autoEvaluateExpectations, c.difficulty, c.reserveMargin } }); return;
       }
       throw new BridgeException(404, "unknown_route", $"no route {m} {Prefix}{sub}", new[] { "/bridge/ui", "/bridge/capabilities", "/bridge/summary", "/bridge/query/{name}", "/bridge/action/{name}", "/bridge/batch", "/bridge/events", "/bridge/ledger", "/bridge/ai" });
     }
@@ -138,7 +138,7 @@ namespace Mudit.TimberMind.Http {
         case "":
           await Json(http, 200, new {
             ok = true, mod = "Timber Mind",
-            start = new[] { "1. GET /bridge/ai/skills/start-here (protocol)", "2. GET /bridge/ai/lessons (cross-game lessons: ALWAYS read before playing)", "3. GET /bridge/summary", "4. GET /bridge/ai/capabilities", "5. decide -> POST /bridge/action/{name}?dryRun=true -> POST for real -> POST /bridge/ledger/entry" },
+            start = new[] { "1. GET /bridge/ai/skills/start-here (protocol)", "2. GET /bridge/ai/lessons?faction=&difficulty= (cross-game lessons: ALWAYS read before playing)", "3. GET /bridge/query/turn.status (one call per decision loop)", "4. GET /bridge/ai/capabilities", "5. decide -> POST /bridge/action/{name}?dryRun=true -> POST for real -> POST /bridge/ledger/entry (with expect)" },
             skills = ResourceStore.List("skills"), knowledge = ResourceStore.List("knowledge"),
             routes = new { capabilities = "/bridge/ai/capabilities", skills = "/bridge/ai/skills/{name}", knowledge = "/bridge/ai/knowledge/{name}", ledger = "/bridge/ai/ledger", lessons = "/bridge/ai/lessons", query = "/bridge/query/{name}", action = "/bridge/action/{name}", batch = "/bridge/batch", events = "/bridge/events?since=" }
           }); return;

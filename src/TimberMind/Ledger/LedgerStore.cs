@@ -19,6 +19,9 @@ namespace Mudit.TimberMind.Ledger {
     public List<string> tags = new List<string>();
     public JObject aggregate; // only for kind=aggregate
     public string clientId; // optional caller key; Add is a no-op if this id already exists
+    /// <summary>Structured expectations [{metric, op, value, byDay}] the mod checks automatically (see Expectations).</summary>
+    public JToken expect;
+    public bool autoEvaluated;
   }
   public class Lesson {
     public string id; public string ts; public string updated; public string settlement;
@@ -26,6 +29,8 @@ namespace Mudit.TimberMind.Ledger {
     public List<string> evidence = new List<string>(); public List<string> tags = new List<string>();
     public int importance = 90; public bool pinned; public int timesConfirmed = 1;
     public JObject aggregate;
+    /// <summary>Optional scope. Empty = applies to every game. Lessons from another faction/difficulty are filtered out when the caller names its own.</summary>
+    public string faction, difficulty, map;
   }
   class LedgerFile { public int version = 1; public string settlement; public List<LedgerEntry> entries = new List<LedgerEntry>(); }
   class LessonsFile { public int version = 1; public List<Lesson> lessons = new List<Lesson>(); }
@@ -132,7 +137,7 @@ namespace Mudit.TimberMind.Ledger {
         };
       }
     }
-    static object Strip(LedgerEntry x) => new { x.id, x.ts, x.updated, x.cycle, x.day, x.kind, x.importance, x.pinned, x.title, x.reasoning, x.actions, x.expectedImpact, x.observedImpact, x.outcome, x.tags, x.aggregate, hasSnapshot = x.snapshot != null && x.snapshot.Type != JTokenType.Null };
+    static object Strip(LedgerEntry x) => new { x.id, x.ts, x.updated, x.cycle, x.day, x.kind, x.importance, x.pinned, x.title, x.reasoning, x.actions, x.expectedImpact, x.expect, x.autoEvaluated, x.observedImpact, x.outcome, x.tags, x.aggregate, hasSnapshot = x.snapshot != null && x.snapshot.Type != JTokenType.Null };
 
     public static object Settlements() {
       lock (Lock) {
@@ -193,7 +198,8 @@ namespace Mudit.TimberMind.Ledger {
     public static Lesson AddLesson(Lesson l) {
       lock (Lock) {
         var f = Read<LessonsFile>(LessonsPath);
-        var dup = f.lessons.FirstOrDefault(x => x.aggregate == null && string.Equals(x.title?.Trim(), l.title?.Trim(), StringComparison.OrdinalIgnoreCase));
+        var norm = LessonFilter.NormalizeTitle(l.title);
+        var dup = f.lessons.FirstOrDefault(x => x.aggregate == null && LessonFilter.NormalizeTitle(x.title) == norm && SameScope(x, l));
         if (dup != null) {
           dup.timesConfirmed++; dup.updated = DateTime.UtcNow.ToString("o");
           dup.importance = Math.Min(100, Math.Max(dup.importance, l.importance) + 1);
@@ -215,12 +221,63 @@ namespace Mudit.TimberMind.Ledger {
       }
     }
 
-    public static object Lessons(string tag, int minImportance, int limit) {
+    static bool SameScope(Lesson a, Lesson b) =>
+      string.Equals(a.faction ?? "", b.faction ?? "", StringComparison.OrdinalIgnoreCase) && string.Equals(a.difficulty ?? "", b.difficulty ?? "", StringComparison.OrdinalIgnoreCase) && string.Equals(a.map ?? "", b.map ?? "", StringComparison.OrdinalIgnoreCase);
+
+    public static object Lessons(string tag, int minImportance, int limit, string faction = null, string difficulty = null, string map = null) {
       lock (Lock) {
         var f = Read<LessonsFile>(LessonsPath);
-        var q = f.lessons.Where(x => (tag == null || x.tags.Contains(tag)) && x.importance >= minImportance)
-          .OrderByDescending(x => x.pinned).ThenByDescending(x => x.importance).ThenByDescending(x => x.timesConfirmed).ThenByDescending(x => x.updated, StringComparer.Ordinal).Take(limit).ToList();
-        return new { path = LessonsPath, total = f.lessons.Count, cap = TimberMindConfig.Current.maxLessons, returned = q.Count, lessons = q };
+        var applicable = f.lessons.Where(x => LessonFilter.Applies(x.faction, x.difficulty, x.map, faction, difficulty, map)).ToList();
+        var q = applicable.Where(x => (tag == null || x.tags.Contains(tag)) && x.importance >= minImportance)
+          .OrderByDescending(x => x.pinned).ThenByDescending(x => x.importance + LessonFilter.Specificity(x.faction, x.difficulty, x.map, faction, difficulty, map)).ThenByDescending(x => x.timesConfirmed).ThenByDescending(x => x.updated, StringComparer.Ordinal).Take(limit).ToList();
+        return new { path = LessonsPath, total = f.lessons.Count, applicable = applicable.Count, cap = TimberMindConfig.Current.maxLessons, returned = q.Count,
+          context = new { faction, difficulty, map }, lessons = q };
+      }
+    }
+
+    // ---------------- structured expectations ----------------
+    public static List<Expectation> ParseExpect(JToken t) {
+      if (t == null || t.Type != JTokenType.Array) return null;
+      try { return t.ToObject<List<Expectation>>(); } catch { return null; }
+    }
+
+    /// <summary>Check every pending entry that has structured expectations; close the ones that are decided. Returns what changed.</summary>
+    public static List<object> EvaluatePending(string settlement, IDictionary<string, float> metrics, double dayNumber) {
+      var changed = new List<object>();
+      lock (Lock) {
+        var path = LedgerPath(settlement);
+        if (!File.Exists(path)) return changed;
+        var f = Read<LedgerFile>(path); bool dirty = false;
+        foreach (var e in f.entries.Where(x => x.outcome == "pending" && x.expect != null)) {
+          var list = ParseExpect(e.expect); if (list == null || list.Count == 0) continue;
+          var before = e.expect.ToString(Formatting.None);
+          var outcome = Expectations.Evaluate(list, metrics, dayNumber);
+          e.expect = JArray.FromObject(list);
+          if (e.expect.ToString(Formatting.None) != before) dirty = true;
+          if (outcome == null) continue;
+          e.outcome = outcome; e.autoEvaluated = true; e.updated = DateTime.UtcNow.ToString("o"); dirty = true;
+          var auto = "auto (day " + Math.Round(dayNumber, 1) + "): " + Expectations.Describe(list);
+          e.observedImpact = string.IsNullOrEmpty(e.observedImpact) ? auto : e.observedImpact + " | " + auto;
+          if (outcome == "failure") e.importance = Math.Max(e.importance, 70);
+          changed.Add(new { e.id, e.title, outcome, observed = auto });
+        }
+        if (dirty) Write(path, f);
+      }
+      return changed;
+    }
+
+    /// <summary>How often decisions met their expectations, per tag (worst first).</summary>
+    public static object Calibration(string settlement) {
+      lock (Lock) {
+        var f = Read<LedgerFile>(LedgerPath(settlement));
+        var decided = f.entries.Where(x => x.kind == "decision" || x.kind == "plan").ToList();
+        var rows = Core.Calibration.ByTag(decided.Select(x => ((IEnumerable<string>)x.tags, x.outcome ?? "unknown")));
+        int n = decided.Count(x => x.outcome == "success" || x.outcome == "partial" || x.outcome == "failure");
+        float hit = n == 0 ? 0f : (float)Math.Round((decided.Count(x => x.outcome == "success") + 0.5f * decided.Count(x => x.outcome == "partial")) / n, 2);
+        return new { settlement, decisions = decided.Count, decidedOutcomes = n, hitRate = hit, autoEvaluated = decided.Count(x => x.autoEvaluated),
+          withExpect = decided.Count(x => x.expect != null), byTag = rows,
+          worstMisses = decided.Where(x => x.outcome == "failure").OrderByDescending(x => x.ts, StringComparer.Ordinal).Take(5).Select(x => new { x.id, x.title, x.expectedImpact, x.observedImpact }).ToList(),
+          note = "Low hit rates mark the categories where your predictions are poor: be more conservative there." };
       }
     }
 

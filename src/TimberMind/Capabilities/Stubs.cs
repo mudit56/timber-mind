@@ -9,7 +9,6 @@ namespace Mudit.TimberMind.Core {
     static StubCapability A(string n, string d, params string[] t) => new StubCapability(n, CapabilityKind.Action, d, t);
     public static readonly StubCapability[] All = {
       Q("specs.needs", "Need specs (hunger, thirst, sleep, ...)", "specs"),
-      Q("district.goodHistory", "Stock history samples for a good", "economy"),
       Q("district.migration", "Migration rules per district", "districts"),
       Q("district.populationBalance", "Births/deaths/bots per district", "districts"),
       Q("character.get", "One beaver/bot in detail (needs, age, activity)", "population"),
@@ -23,8 +22,6 @@ namespace Mudit.TimberMind.Core {
       Q("automation.list", "Levers, sensors, logic gates", "automation"),
       Q("ziplines", "Zipline towers and connections", "buildings"),
       Q("placement.suggest", "Ranked valid placements in an area", "build"),
-      A("placeLine", "Place along a line like drag tools", "build"),
-      A("placeRect", "Place a rectangle like drag tools", "build"),
       A("recoveredGoods.delete", "Delete a recovered goods stack", "build"),
       A("building.copySettings", "Copy settings from one building to others", "buildings"),
       A("migration.setRule", "District migration minimum/allow flags", "districts"),

@@ -27,6 +27,13 @@ namespace Mudit.TimberMind.Core {
         while (_ring.Count > Max) _ring.RemoveFirst();
       }
     }
+    public List<Ev> SinceList(long since, int limit, out long latest) {
+      lock (_ring) {
+        latest = _seq;
+        var items = _ring.Where(x => x.seq > since).ToList();
+        return items.Skip(Math.Max(0, items.Count - limit)).ToList();
+      }
+    }
     public object Since(long since, int limit) {
       lock (_ring) {
         var items = _ring.Where(x => x.seq > since).ToList();

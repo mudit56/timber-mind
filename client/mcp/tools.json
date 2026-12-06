@@ -3,10 +3,28 @@
   "tools": [
     {
       "name": "timbermind_start",
-      "description": "Start of every session: AI index, cross-game lessons (READ THEM), and colony summary.",
+      "description": "Start of every session: AI index, the cross-game lessons that apply to this faction and difficulty (READ THEM), prediction calibration, the hazard outlook and the first turn status.",
       "inputSchema": {
         "type": "object",
         "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "timbermind_turn",
+      "description": "Start EVERY decision loop with this one call (replaces summary + hazard.readiness + events + pending ledger). Returns time, speed, population, hazard readiness (alerts, failing checklist, growth advice grow|hold|freeze), the hazard outlook (next cycle's worst case), what the in-game watchdog did, notable events since your last turn, pending decisions and nextSteps in priority order. The server remembers the event cursor between calls.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "district": {
+            "type": "string",
+            "description": "district center id; omit for global"
+          },
+          "since": {
+            "type": "integer",
+            "description": "override the remembered event cursor (0 = all buffered events)"
+          }
+        },
         "additionalProperties": false
       }
     },
@@ -35,7 +53,7 @@
     },
     {
       "name": "timbermind_query",
-      "description": "Run a read-only query, e.g. summary, survival.forecast, buildings.list, status.alerts, specs.templates.",
+      "description": "Run a read-only query, e.g. turn.status, hazard.readiness, hazard.outlook, reservoirs, buildings.list, status.alerts, specs.templates, district.goodHistory, ledger.calibration.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -145,7 +163,7 @@
     },
     {
       "name": "timbermind_ledger_add",
-      "description": "Record a decision/observation/plan/gameover with reasoning, expectedImpact, actions, tags (snapshot auto-captured).",
+      "description": "Record a decision/plan/observation/gameover BEFORE acting: reasoning, a measurable expectedImpact, and expect (machine-checked predictions the mod closes automatically). Snapshot auto-captured.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -209,6 +227,42 @@
           "clientId": {
             "type": "string",
             "description": "Optional caller key. A retried call with the same clientId returns the existing entry instead of creating a duplicate."
+          },
+          "expect": {
+            "type": "array",
+            "description": "Predictions the mod checks every game day and uses to close the entry (success | partial | failure). Prefer this over free-text only.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "metric": {
+                  "type": "string",
+                  "description": "water.daysLeft, food.daysLeft, water.stock, food.stock, water.capacity, food.capacity, beavers, adults, children, bots, homeless, beds.free, unemployed, contaminated, wellbeing, science, readiness.alerts, reservoir.goods, or stock.<Good>"
+                },
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    ">=",
+                    ">",
+                    "<=",
+                    "<",
+                    "=="
+                  ]
+                },
+                "value": {
+                  "type": "number"
+                },
+                "withinDays": {
+                  "type": "number",
+                  "description": "game days from now until the deadline (default 1)"
+                }
+              },
+              "required": [
+                "metric",
+                "op",
+                "value"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -262,6 +316,42 @@
           },
           "lesson": {
             "type": "string"
+          },
+          "expect": {
+            "type": "array",
+            "description": "Predictions the mod checks every game day and uses to close the entry (success | partial | failure). Prefer this over free-text only.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "metric": {
+                  "type": "string",
+                  "description": "water.daysLeft, food.daysLeft, water.stock, food.stock, water.capacity, food.capacity, beavers, adults, children, bots, homeless, beds.free, unemployed, contaminated, wellbeing, science, readiness.alerts, reservoir.goods, or stock.<Good>"
+                },
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    ">=",
+                    ">",
+                    "<=",
+                    "<",
+                    "=="
+                  ]
+                },
+                "value": {
+                  "type": "number"
+                },
+                "withinDays": {
+                  "type": "number",
+                  "description": "game days from now until the deadline (default 1)"
+                }
+              },
+              "required": [
+                "metric",
+                "op",
+                "value"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -345,6 +435,19 @@
           },
           "pinned": {
             "type": "boolean"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "current",
+              "faction",
+              "difficulty",
+              "global"
+            ],
+            "description": "global (default) applies to every game; current = this game's faction and difficulty. Scope lessons that only hold for one faction or difficulty."
+          },
+          "map": {
+            "type": "string"
           }
         },
         "required": [
@@ -356,7 +459,7 @@
     },
     {
       "name": "timbermind_lessons",
-      "description": "Cross-game lessons (pinned/most important first).",
+      "description": "Cross-game lessons that apply to this game (pinned/most important first). Pass faction and difficulty (from timbermind_start or summary) so lessons for the other faction or difficulty are hidden.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -368,6 +471,15 @@
           },
           "limit": {
             "type": "integer"
+          },
+          "faction": {
+            "type": "string"
+          },
+          "difficulty": {
+            "type": "string"
+          },
+          "map": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -375,7 +487,7 @@
     },
     {
       "name": "timbermind_wiki_search",
-      "description": "Search the live official Timberborn wiki (timberborn.wiki.gg). Check the wiki for a building or mechanic before relying on bundled knowledge pages. Falls back to an offline snapshot of bundled pages if the wiki is unreachable.",
+      "description": "Search the live official Timberborn wiki (timberborn.wiki.gg). Use it for strategy or an unfamiliar mechanic; for exact numbers prefer the game's own data (specs.goods, specs.recipes, specs.templates, specs.plantables), which matches your game version. Falls back to an offline snapshot of bundled pages if the wiki is unreachable.",
       "inputSchema": {
         "type": "object",
         "properties": {

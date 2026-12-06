@@ -110,6 +110,21 @@ Directory.Build.props    TimberbornManagedDir (override via env or Directory.Bui
 ## Route prefix
 The routes stay under `/bridge/*` (decided at the rename to Timber Mind). The name is neutral, short, and already used by the clients and docs. Only the display name and namespace changed.
 
+## Survival layer (v0.2)
+Pure logic lives in `src/TimberMind/Core/Survival/` and has no game references, so `tests/TimberMind.PureTests` compiles it directly (with `GameStubs.cs`) and runs without Timberborn installed:
+- `HazardModel`: the per-difficulty hazard ramp (duration × lerp(startMultiplier, 1, (cycle−1)/rampCycles)), next-cycle worst case and `planningDays`. `SpecProbe` reads the real values from the game's settings by reflection; presets are the fallback.
+- `Reserves`: consumption constants, crop regrowth, days-left and the readiness alerts/checklist/growth advice.
+- `Trends`: least-squares net change per day per stock, fed by the watchdog.
+- `Reservoir`: bounded flood fill from each pump intake to count usable map water (minus evaporation and contaminated cells).
+- `WatchdogPolicy`: debounced, hysteretic speed decisions; it never speeds the game up.
+- `Learning`: ledger expectations (`metric op value byDay`), calibration per tag, lesson scope (faction, difficulty, map), hazard after-action reviews.
+
+Game glue: `Capabilities/GameState.cs` (Assess, Forecast, Reservoirs, Outlook, Metrics), `Capabilities/Watchdog.cs` (an updatable singleton that runs once per game hour) and `Capabilities/SurvivalQueries.cs` (`hazard.outlook`, `reservoirs`, `turn.status`, `district.goodHistory`, `watchdog.status`, `watchdog.set`, `placeLine`, `placeRect`).
+
+## Status (v0.2.0)
+- 129 registry entries: 97 implemented and 32 specified stubs. The pure survival tests pass (`dotnet run --project tests/TimberMind.PureTests`).
+- The v0.2 game glue (watchdog, reservoirs, turn.status, shape placement) has not yet been compiled against the game DLLs or run in a game.
+
 ## Status (v0.1.0)
 - 122 registry entries: 87 implemented and 35 specified stubs (501). The registry lists 65 queries and 57 actions. See `docs/capabilities.md`.
 - Compiles against Timberborn 1.1 DLLs with zero errors and zero warnings. The off-game tests pass (schema, ledger caps, HTTP routing and error shapes).

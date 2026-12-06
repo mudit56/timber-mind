@@ -1,6 +1,6 @@
 {
   "Name": "Timber Mind",
-  "Version": "0.1.3",
+  "Version": "0.2.0",
   "Id": "Mudit.TimberMind",
   "MinimumGameVersion": "1.1.0.0",
   "Description": "Exposes the whole game (read + act) over the local HTTP API with a browser console, an AI API (capabilities, skills, knowledge, ledger) and strict validation."

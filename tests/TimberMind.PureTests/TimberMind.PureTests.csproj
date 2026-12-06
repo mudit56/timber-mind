@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Off-game tests that need NO game DLLs: planning, survival math and the ledger, compiled straight from the mod's source
+       (GameStubs.cs stands in for the few Unity/Timberborn symbols they touch). Run: dotnet run (project tests/TimberMind.PureTests) -->
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><Nullable>disable</Nullable><ImplicitUsings>enable</ImplicitUsings><LangVersion>latest</LangVersion></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/TimberMind/Core/Planning.cs" Link="Mod/Planning.cs" />
+    <Compile Include="../../src/TimberMind/Core/Survival/*.cs" Link="Mod/Survival/%(Filename)%(Extension)" />
+    <Compile Include="../../src/TimberMind/Core/Capability.cs" Link="Mod/Capability.cs" />
+    <Compile Include="../../src/TimberMind/Core/Json.cs" Link="Mod/Json.cs" />
+    <Compile Include="../../src/TimberMind/Core/Config.cs" Link="Mod/Config.cs" />
+    <Compile Include="../../src/TimberMind/Ledger/LedgerStore.cs" Link="Mod/LedgerStore.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+</Project>

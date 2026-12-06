@@ -1,101 +1,135 @@
 # Survival-first playbook
-> Priorities and numeric targets for staying alive through droughts and badtides while growing symmetrically.
+> Numbers and procedures for water, food, population, droughts and badtides. Read with FEEDBACK (the player's rules, including game speed).
 
 ## Core principle
-A colony dies from **one** missing resource, not from low averages. Grow *symmetrically*: every new beaver needs water, food, a bed and a job. Never let one chain lag. Diversify, so that no single food, water source or building is a single point of failure.
+A colony dies from **one** missing resource, almost always water or food during a hazard that ran longer than planned.
+- **Grow symmetrically:** every new beaver needs water, food, a bed and a job.
+- **Diversify:** never rely on one pump, one water body or one crop.
 
-## Game speed (human feedback)
-The default whenever you are not placing or handling an emergency is the **fastest** button: index 3, the UI's "3x", timescale 7 (`speed.set {speed:3}` or `{button:"3x"}` or `{timescale:7}`). The in-game buttons are labeled 1x/2x/3x but run at timescale 1/3/7:
+## The numbers (game 1.1; check `specs.*` for your version)
 
-| index | UI button | timescale |
+**Beavers:**
+
+| | per beaver per day | death when out |
 |---|---|---|
-| 0 | pause | 0 |
-| 1 | 1x | 1 |
-| 2 | 2x | 3 |
-| 3 | 3x | 7 |
+| Water | 2.12 | about 5.7 days after the last drink from full (thirst falls 0.7/day; 1 water = 0.33) |
+| Food | 2.67 | about 5 days from full (hunger falls 0.8/day; 1 food = 0.3) |
 
-Pause (speed 0) before **any** placement, whether a building, a path or a road, at any size, even one tile. Dry-run, place, and verify, then return to speed 3 (UI 3x, timescale 7) right away.
+Children eat and drink like adults. Easy difficulty multiplies consumption by about 0.4. Hunger halves work speed and thirst slows movement before either kills.
 
-Also pause for emergencies: food or water under 2 days, a death, a fire or flood, or a badtide or drought starting while the colony is unprepared. Never leave the game paused between turns unless the colony is in danger.
+**Water capacity and production:**
+- **Map water:** 1 tile × 1 m deep holds about **5 water goods**. Evaporation is about 0.046 m/day, and much faster on puddles under 0.02 m. Deep, wide reservoirs survive droughts.
+- **Tanks:** Small 30, Medium 300, Large 1200.
+- **Dam heights:** a dam holds 0.65 m, a levee 1 m (stackable), a floodgate 1/2/3 m.
+- **Pumps:** a Water Pump makes about 48 water/day per worker at 16 h, enough for about 22 beavers when staffed and hauled. Real output is often about half that. Pump output falls with intake contamination.
 
-See `FEEDBACK.md` for the full list of human-feedback rules.
+**Crops** (grow days / dies-dry after):
 
-## Population planning (human feedback)
-Keep spare housing just ahead of food and water capacity so the population grows steadily and replaces beavers lost to old age. Do not wait until beds are full or until food and water are already tight — a little unused housing is how births keep pace with deaths from old age.
+| Faction | Crop | Grow days | Dies dry after | Notes |
+|---|---|---|---|---|
+| Folktails | Carrot | 4 | 2 d | |
+| Folktails | Potato | 6 | 1 d | |
+| Folktails | Wheat | 10 | 0.5 d | |
+| Folktails | Sunflower | 5 | 3.5 d | |
+| Folktails | Cattail | 8 | 1 d | needs water exactly 1 deep |
+| Folktails | Spadderdock | 12 | 0.3 d | needs water exactly 1 deep |
+| Iron Teeth | Kohlrabi | 3 | 2 d | |
+| Iron Teeth | Corn | 10 | 2 d | |
+| Iron Teeth | Cassava | 5 | 3 d | |
+| Iron Teeth | Soybean | 8 | 0.25 d | |
+| Iron Teeth | Eggplant | 12 | 1 d | |
+| Iron Teeth | Canola | 9 | 0.5 d | |
 
-Track the population trend every day (headcount, beds free, births vs deaths, food and water days-left versus current and next-cycle need). If housing, food or water is the lagging chain, fix that before anything else.
+A drought longer than "dies dry" wipes the crop, and you then wait the full grow time again. `hazard.readiness` adds that regrowth to the food target.
 
-## Hazard planning from day 1 (human feedback)
-On hard difficulty, a badtide or drought can arrive any cycle — do not assume cycle 1 is safe. Early in the game, scout where water enters the map and where the badwater sources are. Plan dams, levees and floodgates to divert a badtide away from the pumps and farms *before* that diversion is needed.
+**Irrigation:** keep fields within about 8 tiles of water and no more than 1 block above it.
+- Soil stays moist about 10 tiles from water at bank level, about 5 tiles one block up, and about 0–1 tiles three blocks up.
+- Water at 53% contamination or more does not irrigate, and at 50% or more it poisons the soil it touches.
 
-Keep the clean-water tanks full. After every hazard, prepare for the next one right away (refill tanks, extend or finish the diversion, raise the reserve target for a longer next cycle).
+## Hazard lengths ramp every cycle (plan for it from day 1)
+`hazard.outlook` reads your game's settings and projects the ramp.
 
-## Badtide from fresh water sources (human feedback)
-During a badtide, the regular fresh water sources ALSO emit badwater, not only the dedicated badwater sources. Do not assume the main river stays clean.
+| | Easy | Normal | Hard |
+|---|---|---|---|
+| Temperate days | 16–19 | 13–17 | **5–8** |
+| First drought | about 1 | 2–3 | 3–6 |
+| Full-length drought (reached around cycle) | 2–4 (10) | 5–9 (7) | **15–30 (14)** |
+| First possible badtide cycle | 6 | 5 | 4 |
+| Full-length badtide | 1–3 | 4–8 | **15–30** |
 
-From early in the game, trace the main river from its source(s) to the pumps and farms. Plan a dam or floodgate upstream of the colony to cut off or divert that flow during a badtide. Keep a clean reservoir or full tanks so the colony can drink while the river is closed. Unlock floodgates early (budget science for them). Close the gates before the badtide starts, and reopen them once it ends.
+What this means:
+- **Hard:** each temperate season is only 5–8 days to prepare. By cycle 8–10, a 50-beaver colony needs about 50 × 2.12 × 20 × 1.3 ≈ **2,800 water**: two or three Large Tanks, or a dammed reservoir. Start the reservoir in cycle 1–2.
+- **Never size storage from the last hazard.** Use `planningDays`: the known current hazard, or next cycle's worst case if that is longer.
+- **Badtide chance:** about 40% per cycle once badtides are possible. The game avoids long streaks of one type, so plan for both.
 
-## Water and hazard planning workflow
-Map-agnostic. Do this on every settlement, early, before the first hazard.
+## Survival order (resolve top-down; `turn.status.nextSteps` already follows it)
+1. **Water.** Production > consumption. Reserve ≥ beavers × 2.12 × hazard days × 1.3, from tanks plus usable reservoir. At least two pumps, on different intakes if you can.
+2. **Food.** Production > consumption. Reserve ≥ beavers × 2.67 × (hazard + regrowth days) × 1.3. Two or more food types, with the first field on land that stays moist.
+3. **Housing.** Homeless = 0, but see Population below.
+4. **Logs and planks.** A cutting area plus foresters replanting. Keep about 100 logs and 50 planks early.
+5. **Storage for next cycle's worst case.** Tanks, reservoir and warehouses (`storageForNextCycle` in the checklist).
+6. **Growth:** science, power, wellbeing, districts. Only when 1–5 are green.
 
-1. `weather.forecast` (or `weather.current`): read **thisCycleHazard.type** (`Drought` or `Badtide`, not the internal `*Weather` id), **thisCycleHazard.durationDays**, **daysToHazard** and **daysToHazardEnd**. `cycleLength` is temperate days plus hazard days — do not treat it as the hazard length. The next cycle's type is not rolled until that cycle starts; use `nextCycle.badtideCanOccur` and `chanceForBadtide` only as a planning hint.
-2. `water.sources`: list every source with position, strength, current output and `kind`. `turnsBadDuringBadtide` means a regular fresh source that will also emit badwater during a badtide, not only dedicated `badwater` sources.
-3. `water.trace` from each important source (the ones that feed the pumps and farms). The tile list is the current downstream course — those are the cells where a dam or floodgate can cut off or divert the flow.
-4. `water.region` and `map.region` on a bbox around that path to see depth, contamination, flow and blocking objects (existing levees, dams, paths). For a whole-map look, call `water.region {summary:true}` (optional `step` for a coarser sample); it returns wet cells and per-chunk aggregates in one call. Split a full-resolution bbox without summary/step (max 16384 cells).
-5. Unlock floodgates early (budget science). Build the dam or floodgate on the traced path, upstream of the pumps and farms, *before* it is needed. Keep a clean reservoir or full tanks. Close the gates before the badtide starts; reopen them when it ends.
-6. After every hazard, run this workflow again and raise the reserve for a longer next cycle.
+## Population (free beds drive births)
+- **Folktails:** a lodge with a free bed and two or more adults has about an 18.75% chance per day of a kit. **Free beds are the growth throttle.**
+- **Iron Teeth:** breeding pods use 1 water and 1 berries per day for 5 days per child. Keep at least 3 pods, then beavers/10 + 1. Pause pods when growth is `freeze`.
+- Beavers live about 50 days, and childhood lasts 6 days. Children eat and drink but don't work.
+- **Follow `turn.status.readiness.growth`:**
+  - `grow`: keep a few free beds ahead of food and water capacity, so births replace deaths from old age.
+  - `hold`: build no new housing.
+  - `freeze`: build no new housing, and pause non-essential consumers (attractions, industry using water or food).
+- Track `population.trendPerDay` and births vs deaths every day.
 
-Default play speed is the fastest button: index 3, the UI's 3x, timescale 7 (`speed.set {speed:3}` or `{button:"3x"}` or `{timescale:7}`). The 2x button is timescale 3; the 1x button is timescale 1.
+## Water and badtide workflow (every map, early, before the first hazard)
+1. **Read this cycle's hazard:** `weather.forecast`: `thisCycleHazard.type`, `durationDays`, `daysToHazard`. `cycleLength` is temperate plus hazard, not the hazard length.
+2. **Map the sources:** `water.sources` lists every source. `turnsBadDuringBadtide` = a regular fresh source that **also emits badwater during a badtide**, not only the dedicated badwater sources.
+3. **Trace the river:** `water.trace` from the sources that feed the pumps and farms. The tiles it returns are where a dam or floodgate cuts the flow.
+4. **Inspect the site:** `water.region` / `map.region` around that course. For a whole-map view use `water.region {summary:true}`.
+5. **Build the gate:**
+   - Unlock floodgates early (budget science).
+   - Build a dam or floodgate upstream of the pumps and farms, and a clean reservoir behind it.
+   - Check its size with `reservoirs`.
+6. **Before a badtide:**
+   - Close the gates (`floodgate.set`) and the badwater regulators.
+   - Set pumps clean-only (`pump.set {clean:true, contaminated:false}`).
+   - Drink from tanks and the clean reservoir.
+   - Reopen the gates when it ends.
+7. **Ask the player to automate the gate.** Game 1.0+ has automation: a Weather Station (signals up to 3 days before a season) or a Contamination Sensor can close a floodgate automatically, which is safer than your turn timing.
+   - Timber Mind cannot wire automation yet.
+   - Place the sensor and the gate, then ask the player to connect them in the game UI.
+8. **After every hazard:** read the automatic `hazard-review` entry. Refill tanks, then raise storage for the next `planningDays`.
 
-## Survival order (resolve top-down)
-1. **Water.** Production must exceed consumption, and stored water must cover the coming hazard. Beavers drink about 2.13 water per day each. Thirst kills in about 5–6 days.
-2. **Food.** Production above consumption, and storage that covers the hazard. About 2.67 food per beaver per day. Hunger kills in about 5 days. Keep at least 2 food types. Different foods add wellbeing and hedge against crop failure.
-3. **Housing.** Homeless beavers lose wellbeing. Folktails do not reproduce without housing.
-4. **Logs and planks.** Construction stalls without them. Keep lumberjacks, a cutting area (`treeCutting.mark`) and foresters replanting.
-5. **Hazard reserves**, built *before* the hazard starts (see below).
-6. **Growth**: science, power, comfort, new districts. Only when 1–5 are green.
-
-## Numeric targets (check with `survival.forecast`)
-- `food.daysLeft` and `water.daysLeft` ≥ **hazardDays × 1.5** at all times once cycle 2 starts. Hazards get longer every cycle, so plan for next cycle's hazard being 1–2 days longer.
-- Storage **capacity** (tanks, granaries, warehouses) ≥ the reserve target. Stock is useless if it overflows.
-- Production − consumption > 0 for Water and the main foods (`district.goodsBalance`).
-- Homeless = 0. Unemployed small (a few is fine for flexibility). Contaminated = 0.
-- Logs and planks ≥ about 100 / 50 early, more when expanding.
-
-## Early game (cycle 1)
-1. Pause and read the map (`summary`, `specs.templates?unlockedOnly=true`).
-2. Water pump next to clean, deep water, plus a tank. Before placing any building with a water intake, dry-run `place` and confirm the intake is underwater (`noWaterAtIntake` / `intakeDepth`, or `water.region`). A real place is refused unless the intake is underwater or you pass `force:true`. Gatherer and berries for food early. Lumberjack flag plus a cutting area of nearby trees. Pause buildings that cannot operate (`buildings.idleStaffed`) so they do not hold a worker, especially when labor is short. Use `layout.slots` and the Layout rule in FEEDBACK: build in functional groups along a straight path spine, and extend existing paths.
-3. Paths connecting everything to the district center. Unconnected buildings show the "not connected" status in `status.alerts`.
-4. Housing (lodges) before population growth outruns beds.
-5. Farmhouse plus crops (Folktails: carrots early) on moist (irrigated) soil, near water.
-6. By the end of the first temperate season: a reserve covering the first hazard (Normal: drought of about 2–3 days; badtide 1 day in cycle 1). Then grow.
-
-## Before every hazard (`weather.daysToHazard` ≤ 3)
-- Check `hazard.readiness`. Fill every tank before a drought. Never pause a working pump within 2 days of a hazard. Stockpile water and food above target (beavers × hazard days × 1.3). Size tank capacity to at least 1.3 × beavers × the longest hazard length. Pause non-essential consumers to save goods.
-- **Drought:** water sources stop and surface water evaporates. Tanks are your lifeline. Use dams and floodgates to hold water in reservoirs (`floodgate.set` raises gates to keep water upstream). Irrigated farms dry out: keep crops near deep reservoirs, or accept losses.
-- **Badtide:** every water source emits badwater, including the regular fresh sources — not only dedicated badwater sources. The main river will contaminate pumps and farms unless you have already closed or diverted it upstream. Water contaminated above 50% contaminates terrain and kills plants in about 0.2–0.3 days. Close floodgates or dams on the river before the badtide starts (`floodgate.set`); also close badwater regulators. Set pumps to clean only (`pump.set {clean:true, contaminated:false}`) or pause them, and drink from a clean reservoir or full tanks. Reopen the gates once the badtide ends. Keep beavers out of badwater (contamination needs an antidote or decontamination).
-- Log a `plan` entry with the targets you are preparing for.
+## Before every hazard (`daysToHazard ≤ 3`; the watchdog also warns)
+- Run `hazard.readiness` and fix every critical or high alert.
+- Fill every tank before a drought. Never pause a working pump within 2 days of a hazard.
+- Pause non-essential consumers of water and food if a reserve is short.
+- Log a `plan` entry with the targets and an `expect` list (e.g. `water.stock >= need`, `withinDays` = days to the hazard).
 
 ## During a hazard
-- Watch `survival.forecast` every half day. If days-left < remaining hazard days: cut consumption (pause attractions and industry), re-prioritise haulers to the food and water storages, and set water and food storages to `obtain` in the starving district.
+- Run `turn.status` about every half day. If days-left < remaining hazard days:
+  - Cut consumption (pause attractions and industry).
+  - Raise haul priority on food and water storage.
+  - Set storage to `obtain` in the starving district.
+  - Freeze growth.
+- **Contaminated beavers** (wading in water over 5% contamination) cannot work after 3 days of incubation. Folktails cure them with Antidote (Herbalist); Iron Teeth with the Decontamination Pod.
 
 ## Growth checklist (only when green)
-- Science building and research unlocks with high value per science (more efficient food or water, storage).
-- Power (water wheels or wind for Folktails; large wheel or engine for Iron Teeth) to run industry.
-- Wellbeing: varied food, decorations and attractions. Higher wellbeing → +work speed.
-- New districts only when the main district's chains are stable.
+- **Science:** unlocks that raise water or food capacity first (tanks, floodgates, Efficient Farmhouse, deep pumps).
+- **Power:**
+  - Folktails: water wheels and wind turbines. Water wheels stop in a drought.
+  - Iron Teeth: Large Water Wheel and Steam Engine.
+- **Wellbeing:** varied food, decorations and attractions. Work speed rises +20% per 5 wellbeing.
+- **Districts:** only when the main district is stable.
 
-## Anti-patterns that caused past game overs (check lessons too)
-- Expanding population faster than water and food storage.
-- One water pump or one food type: a single point of failure.
+## Anti-patterns that caused game overs
+- Sizing tanks for the last hazard instead of the ramp (`planningDays`).
+- Expanding population faster than water and food storage; ignoring `growth: hold/freeze`.
+- One pump, one water body or one crop as a single point of failure.
 - Storage too small for the reserve, so the surplus was wasted.
-- Forgetting that the hazard grows longer each cycle.
-- Farms on soil that dries during drought, with no stored food.
-- Pumps pulling badwater during a badtide.
+- Wheat or Spadderdock as the only food going into a drought (dies dry in 0.5 / 0.3 days).
+- Pumps pulling badwater during a badtide; leaving the main river (fed by fresh sources that turn bad) open into pumps and farms.
+- Unlocking floodgates too late, or not closing them before the badtide (and not reopening after).
 - Placing a building with a water intake where the intake is dry.
-- Leaving staffed buildings that cannot operate unpaused, so they hold workers.
-- Pausing a working pump within 2 days of a hazard, or heading into a drought with tanks not full.
-- Tank capacity below 1.3 × beavers × the longest hazard length.
-- Scattering buildings in random spots instead of grouped blocks along a straight path spine.
-- Treating only dedicated badwater sources as the threat, and leaving the main river (fed by regular fresh sources) open into the pumps and farms.
-- Unlocking floodgates too late, or failing to close them before the badtide starts (and to reopen them after it ends).
+- Staffed buildings that cannot operate left unpaused, holding workers.
+- Pausing a working pump within 2 days of a hazard; heading into a drought with tanks not full.
+- Scattering buildings instead of grouped blocks along a straight path spine.

@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 API = "https://timberborn.wiki.gg/api.php"
 WIKI = "https://timberborn.wiki.gg/wiki/"
 TTL_SECONDS = 24 * 60 * 60
-USER_AGENT = "TimberMind/0.1.3 (https://github.com/mudit56/timber-mind; wiki cache for a Timberborn mod)"
+USER_AGENT = "TimberMind/0.2.0 (https://github.com/mudit56/timber-mind; wiki cache for a Timberborn mod)"
 MAX_TEXT = 20000
 
 

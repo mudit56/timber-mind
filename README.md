@@ -5,9 +5,10 @@
 - **Browser console** at `http://localhost:8080/bridge/ui`: a live dashboard, every query and action with a schema-driven payload editor, strict client-side validation, a dry-run toggle, a ledger viewer and the docs.
 - **AI API** at `http://localhost:8080/bridge/ai`: a self-describing capability registry (JSON schemas and examples), survival-first skill playbooks, and a knowledge pack condensed from [timberborn.wiki.gg](https://timberborn.wiki.gg). The same skills are also MCP resources; live wiki search and pages are MCP tools.
 - **Decision ledger:** the AI records each decision with its reasoning, a state snapshot and the expected impact, then fills in the observed outcome. Cross-game *lessons* (game-over causes and human feedback first) carry into the next settlement. The ledger is bounded: low-value entries are compacted into aggregates.
+- **Survival autopilot (v0.2):** an in-game **watchdog** samples water and food every game hour, slows or pauses the game when water or food falls under 2 days, a beaver dies, or a hazard is about to start while the colony is unready. It writes a hazard after-action review (and a lesson after a near miss) when each hazard ends, and closes ledger decisions whose `expect` checks are decided. `hazard.outlook` projects how long droughts and badtides can get as they ramp each cycle, `reservoirs` counts the dammed water behind each pump, and `turn.status` returns everything the AI needs for one decision in one call.
 - **Safe by construction:** strict server-side validation, every handler guarded, game calls marshalled to the main thread with a time budget, localhost only, an optional token, and cross-origin requests blocked.
 
-> Status: v0.1.3. See [docs/capabilities.md](docs/capabilities.md) and [docs/design.md](docs/design.md). Skills ship inside the mod and are served at `/bridge/ai/skills`.
+> Status: v0.2.0. See [docs/capabilities.md](docs/capabilities.md) and [docs/design.md](docs/design.md). Skills ship inside the mod and are served at `/bridge/ai/skills`.
 
 ## Play with AI
 
@@ -84,6 +85,19 @@ Example first prompts:
 - **Lessons** (`GET /bridge/ai/lessons`, resource `timbermind://lessons`) are cross-game rules. The agent must read them at session start and after a game over.
 - **Ledger:** log a decision *before* acting (`POST /bridge/ledger/entry`) with reasoning and a measurable expected impact. About every in-game day, or when the effect is visible, `PATCH` the entry with the observed impact and outcome. Game overs and big mistakes become lessons. Player feedback is recorded as a lesson with `source: "human"`.
 
+### Watchdog and survival settings (`TimberMind/config.json`)
+| key | default | meaning |
+|---|---|---|
+| `watchdog` | `true` | run the in-game watchdog (it only ever slows the game, never speeds it up) |
+| `watchdogPauseOnCritical` | `true` | pause on critical reasons (water/food under 2 days, a death, a hazard starting unready) |
+| `watchdogSlowSpeed` | `1` | speed button (1–3) used for warnings |
+| `hazardReviews` | `true` | write an after-action ledger entry when each hazard ends |
+| `autoEvaluateExpectations` | `true` | close ledger decisions from their `expect` checks once a game day |
+| `difficulty` | `""` | force `Easy`/`Normal`/`Hard` for hazard projections; empty = read the game's settings |
+| `reserveMargin` | `1.3` | safety factor on water and food reserves (1–3) |
+
+The AI can also change the watchdog at runtime with `watchdog.set`.
+
 ### Phone or LAN access
 `mcp/timbermind_lan.py` is a stdlib proxy from `0.0.0.0:8090` to `localhost:8080` that strips the `Origin` header (the game rejects non-localhost origins). Run `python3 ~/Documents/Timberborn/Mods/TimberMind/mcp/timbermind_lan.py` and open `http://<your-computer>:8090/bridge/ui` on a phone.
 
@@ -134,7 +148,8 @@ You need the .NET SDK 8+ and a Timberborn install. **Game DLLs are never committ
 ```bash
 dotnet build src/TimberMind/TimberMind.csproj -c Release            # → dist/TimberMind/{Mudit.TimberMind.dll,manifest.json,mcp/*}
 dotnet build src/TimberMind/TimberMind.csproj -c Release -p:DeployToGame=true   # also copies into ~/Documents/Timberborn/Mods/TimberMind
-dotnet run --project tests/TimberMind.Tests                          # off-game tests (schema, ledger caps, HTTP routing)
+dotnet run --project tests/TimberMind.PureTests                      # pure logic tests, no game DLLs needed (hazard ramp, reserves, trends, reservoir, watchdog policy, ledger expectations)
+dotnet run --project tests/TimberMind.Tests                          # off-game tests against game DLLs (schema, ledger caps, HTTP routing)
 python3 tests/mcp_server_test.py                                     # MCP handshake, prompts, compact JSON, wiki tools
 ```
 

@@ -20,6 +20,7 @@ namespace Mudit.TimberMind.Core {
     protected override void Configure() {
       Bind<MainThreadDispatcher>().AsSingleton();
       Bind<EventRecorder>().AsSingleton();
+      Bind<Mudit.TimberMind.Capabilities.Watchdog>().AsSingleton();
       Bind<TimberMindEndpoint>().AsSingleton();
       MultiBind<IHttpApiEndpoint>().ToExisting<TimberMindEndpoint>();
       Bind<AutoStarter>().AsSingleton();

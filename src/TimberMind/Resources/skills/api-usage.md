@@ -25,7 +25,7 @@ Validation is strict. Unknown fields are rejected. Enums are case-sensitive (`Pr
 - **Layout slots:** `layout.slots {template, near:[x,y], radius}` or `{template, bbox:[x0,y0,x1,y1]}` lists free valid spots ranked by fewest new path tiles and alignment with the same tool group. Prefer `pathTilesNeeded` 0.
 - **Idle staffed buildings:** `buildings.idleStaffed` lists finished, unpaused workplaces that have assigned workers but cannot operate (the game's own statuses and component state). Pause them with `building.setPaused` to free workers.
 - **Nature:** `nature.list` with optional `bbox` and `type` (`crops`, `trees`, `bushes`) reports growth, ready-to-harvest, dying and drying. `buildings.list` excludes these unless `includeNatural:true`.
-- **Hazard readiness:** `hazard.readiness` compares stored water and food with beavers × upcoming or current hazard days × 1.3, checks tank capacity against 1.3 × beavers × the longest known hazard, and lists paused working pumps. Alerts fire within 2 days of a hazard.
+- **Hazard readiness:** `hazard.readiness` (see Survival and turn loop below). Reserve alerts escalate within 3 days of a hazard; storage is sized for next cycle's worst case.
 - **Bulk settings:** most entity actions take `ids:[...]`, e.g. `building.setPaused {ids:[...],paused:true}`.
 - **Workers:** `workplaces?understaffed=true`, then `building.setWorkers {id, desired}` and `building.setWorkPriority {ids, priority:"VeryHigh"}`.
 - **Water control:** `water.structures`, then `floodgate.set {ids, height}` (0..maxHeight, steps of 0.05) and `pump.set {id, clean:true, contaminated:false}`.
@@ -33,20 +33,35 @@ Validation is strict. Unknown fields are rejected. Enums are case-sensitive (`Pr
 - **Fallback:** `entity.components {id}` reads every component property. `entity.invoke` (only with `allowDev:true`) calls any simple component method.
 
 ## Live wiki
-- MCP: `timbermind_wiki_search` and `timbermind_wiki_page` fetch current articles from https://timberborn.wiki.gg (cached about a day under `~/Documents/Timberborn/TimberMind/wiki-cache/`).
-- Check the live wiki for a building or mechanic before relying on bundled `/bridge/ai/knowledge` pages. If the wiki is down, those tools return an offline snapshot from the bundled pages.
+- MCP: `timbermind_wiki_search` and `timbermind_wiki_page` fetch current articles from https://timberborn.wiki.gg (cached about a day under `~/Documents/Timberborn/TimberMind/wiki-cache/`). If the wiki is down, they return an offline snapshot from the bundled pages.
+- For exact numbers, prefer the game's own data (`specs.goods`, `specs.recipes`, `specs.templates`, `specs.plantables`): it matches the installed version. Use the wiki for strategy and unfamiliar mechanics.
 
-## Game speed (human feedback)
-The in-game buttons are labeled 1x/2x/3x but run at timescale 1/3/7:
+## Game speed
+See FEEDBACK for the rules and the button/timescale table. `speed.set` accepts `{speed:3}`, `{button:"3x"}` or `{timescale:7}` and returns `index`, `uiLabel` and `timescale`.
 
-| index | UI button | timescale |
-|---|---|---|
-| 0 | pause | 0 |
-| 1 | 1x | 1 |
-| 2 | 2x | 3 |
-| 3 | 3x | 7 |
+## Survival and turn loop
+- `turn.status {since}`: one call per decision loop. Returns:
+  - time, speed, weather and population (with a trend);
+  - readiness (alerts, failing checklist items, growth advice);
+  - the hazard outlook and what the watchdog did;
+  - new events since `since`, pending ledger decisions, and `nextSteps`.
 
-The default whenever you are not placing or handling an emergency is the **fastest** button: index 3, the UI's "3x", timescale 7 (`speed.set {speed:3}` or `{button:"3x"}` or `{timescale:7}`). `game.speed` and `speed.set` return `index`, `uiLabel` (the label on the button) and `timescale`. Pause before any placement (even one tile), dry-run, place, verify, then return to speed 3 (UI 3x, timescale 7) immediately. Do not leave the game paused between turns unless the colony is in danger. See `FEEDBACK.md`.
+  Pass the returned `eventSeq` as `since` next time; the MCP tool `timbermind_turn` does this for you.
+- `hazard.readiness`: the full checklist.
+  - Water: need, have (tanks + usable reservoir), daysLeft, measured net/day, value at hazard start, capacity need for next cycle's worst case.
+  - Food: the same, plus crop regrowth and crops at risk.
+  - Also: pumps (paused, intake contamination), reservoir per pump, checklist, alerts and growth advice.
+- `hazard.outlook`: difficulty (from the game's settings, else config, else guessed), next cycle's drought/badtide range, `worstCaseNextDays`, `planningDays`, `fullLengthMaxDays`, `cyclesUntilFullLength`, and a ramp table.
+- `reservoirs`: clean water around each pump intake in goods (1 tile × 1 m ≈ 5), counted once per water body; `goodsUsable` after evaporation and a 0.25 m pump floor.
+- `district.goodHistory {series}`: hourly samples of water, food, each `food:<Good>` and beavers, with `netPerDay`.
+- `watchdog.status` / `watchdog.set {enabled, pauseOnCritical, slowSpeed}`: the in-game safety net that slows or pauses on emergencies between your turns. It never speeds the game up.
+- `ledger.evaluate` / `ledger.calibration`: close decisions from their `expect` lists now; see your hit rate per tag.
+
+## Building faster
+- `placeLine {template, from:[x,y], to:[x,y]}`: paths, levees and dams like the drag tool. A diagonal becomes an L. `z` defaults to the terrain under each cell.
+- `placeRect {template, bbox:[x0,y0,x1,y1], hollow}`: filled areas or a ring (e.g. levees around a reservoir).
+- Both support dry runs and return the same per-cell results as `place` (max 500 cells).
+- Put all of one turn's placements inside one pause: dry-run them together in a `batch` with `dryRun:true`, then run the batch for real.
 
 ## Water and hazard planning
 Use these queries to plan a badtide diversion on any map (see the workflow in `survival-playbook`):
@@ -57,4 +72,4 @@ Use these queries to plan a badtide diversion on any map (see the workflow in `s
 - `water.region` `{bbox:[x0,y0,x1,y1]}` — packed arrays of terrain height, depth, contamination and flow, plus a `wet` list. Max 16384 cells at full resolution. For a whole-map scan, `{summary:true}` (bbox optional) returns only wet cells and per-chunk aggregates in one call; `step:N` samples every Nth cell (coarse mode).
 - `map.region` `{bbox:[x0,y0,x1,y1]}` — terrain heights plus blocking objects on each tile.
 
-`ledger.add` accepts optional `clientId`; a retried call with the same id returns the existing entry and `reused: true`.
+`ledger.add` accepts optional `clientId` (a retried call with the same id returns the existing entry and `reused: true`) and `expect` (see ledger-protocol).

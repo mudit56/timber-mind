@@ -2,12 +2,18 @@
 
 > Generated from the live registry by `TM_WRITE_DOCS=docs/capabilities.md dotnet run --project tests/TimberMind.Tests`. In game, `GET /bridge/capabilities` is the source of truth (full JSON schemas + examples).
 
-**122 capabilities: 87 implemented, 35 specified but not yet implemented (return 501).**
+**129 capabilities: 97 implemented, 32 specified but not yet implemented (return 501).**
 
 ## Queries
 
 | name | status | tags | description | input fields |
 |---|---|---|---|---|
+| `turn.status` | ✅ | core ai survival | Start every decision loop here: time, speed, weather, population, readiness (alerts, failing checklist, growth advice), hazard outlook, watchdog actions, events since your last call, pending ledger decisions and nextSteps. | since, district, eventLimit |
+| `hazard.outlook` | ✅ | core ai survival weather | Next cycle's worst-case drought/badtide length from the difficulty ramp (game settings, config, or guessed from the temperate length), planningDays, fullLengthMaxDays, cyclesUntilFullLength and a ramp table. |  |
+| `reservoirs` | ✅ | ai survival water | Clean water stored on the map around each pump intake in goods (1 tile × 1 m ≈ 5), counted once per water body; goodsUsable after evaporation and a 0.25 m pump floor. | district, evaporationDays |
+| `district.goodHistory` | ✅ | economy survival | Hourly stock samples (water, food, each food good, beavers) recorded by the watchdog, with netPerDay. | series, max |
+| `watchdog.status` | ✅ | ai survival | The in-game watchdog: active reasons, last slow/pause and why, last readiness snapshot, hazard under review, ledger entries it closed. |  |
+| `ledger.calibration` | ✅ | ai ledger | Hit rate of your decisions' expectations, overall and per tag (worst first), plus recent failures. | settlement |
 | `building.get` | ✅ | core buildings | Everything curated about one building: construction, inventories, workplace, manufactory, consumer, power, storage, dwelling, water structure, automation, statuses. | **id** |
 | `buildings.idleStaffed` | ✅ | core buildings population | Finished, unpaused workplaces that have assigned workers but cannot currently operate. Reasons come from the game's own active statuses (priority, notifying, or alert) and component state (BlockableObject blocked, WaterInput not underwater). No template-name lists. | district |
 | `buildings.list` | ✅ | core buildings | List buildings (and optionally paths or natural resources) with id, template, coords, finished, paused, workers, priorities, district and statuses. Natural resources (trees, bushes, crops) are excluded by default; pass includeNatural:true to include them, or use nature.list. bbox is [x0,y0,x1,y1]. For one cell use entity.at. | template, district, component, finished, paused, hasStatus, bbox, limit, offset, includePaths, includeNatural |
@@ -24,13 +30,13 @@
 | `faction` | ✅ | core | Current faction id and name (Folktails / IronTeeth). |  |
 | `game.speed` | ✅ | core | Current game speed: index (0..3), uiLabel (pause/1x/2x/3x — the label on the button) and timescale (0/1/3/7). The 3x button runs at 7; the 2x button runs at 3. |  |
 | `game.time` | ✅ | core | Cycle, cycle day, day number, day progress, working hours. |  |
-| `hazard.readiness` | ✅ | core ai survival water | Compare stored water and food with beavers × the upcoming or current hazard days (plus a 1.3 margin), check tank capacity against 1.3 × beavers × the longest known hazard, and list paused working pumps. Alerts fire when the reserve is short, tanks are not full, or a working pump is paused within 2 days of a hazard (or during one). | district, margin |
+| `hazard.readiness` | ✅ | core ai survival water | The hazard checklist in one call: water and food need vs have (tanks + usable reservoir; food adds crop regrowth), measured trend and value at hazard start, storage sized for next cycle's worst-case hazard, pumps (paused, contaminated intake), crops at risk, checklist, alerts (critical/high/medium) and growth advice (grow \| hold \| freeze). Reserve alerts escalate within 3 days of a hazard. | district, margin |
 | `housing` | ✅ | population | Dwellings with occupants and beds. totals.occupied/free/beds match summary.beds (MaxBeavers). adultSlotsPreferred is the adult/child split and can be lower than adults in the house. | district |
 | `layout.slots` | ✅ | core build layout | Free, valid placements for a template whose doorstep sits on (or closest to) the existing path network, ranked by fewest new path tiles and alignment with neighbouring buildings of the same tool group. Search with bbox and/or near. Uses the game's grid, terrain and blocking data. | **template**, bbox, near, radius, orientation, flip, limit |
 | `ledger.get` | ✅ | ledger | One ledger entry with full snapshot. | **id**, settlement |
 | `ledger.list` | ✅ | core ai ledger | Filter this settlement's ledger (newest last). pendingOutcomes counts decisions still awaiting an observed outcome. | kind, tag, minImportance, since, outcome, text, limit, snapshots, settlement |
 | `ledger.settlements` | ✅ | ledger | All settlements that have a ledger, with entry and game-over counts. |  |
-| `lessons.list` | ✅ | core ai ledger | Cross-game lessons, pinned and most important first. READ BEFORE PLAYING and after any game over. | tag, minImportance, limit |
+| `lessons.list` | ✅ | core ai ledger | Cross-game lessons that apply to this game (pass faction and difficulty), pinned and most important first. READ BEFORE PLAYING and after any game over. | tag, minImportance, limit, faction, difficulty, map |
 | `manufactories` | ✅ | economy buildings | Production buildings with current recipe, available recipes, progress, workers working, statuses. | district |
 | `map.info` | ✅ | map | Map size. |  |
 | `map.region` | ✅ | core map | Terrain height plus blocking objects on each tile of a bbox. Heights are a packed row-major array; objects are a sparse list with id and template. Split large areas (max 16384 cells). | **bbox** |
@@ -63,7 +69,6 @@
 | `character.get` | ⏳ stub | population | One beaver/bot in detail (needs, age, activity) |  |
 | `connectivity` | ⏳ stub | buildings | Road reachability between buildings |  |
 | `consumers` | ⏳ stub | buildings | Good-consuming buildings (attractions, fuel users) |  |
-| `district.goodHistory` | ⏳ stub | economy | Stock history samples for a good |  |
 | `district.migration` | ⏳ stub | districts | Migration rules per district |  |
 | `district.populationBalance` | ⏳ stub | districts | Births/deaths/bots per district |  |
 | `notifications` | ⏳ stub | alerts | In-game notification log |  |
@@ -78,6 +83,10 @@
 
 | name | status | tags | description | input fields |
 |---|---|---|---|---|
+| `placeLine` | ✅ · dry-run | build | Place a straight or L-shaped line of a template like the drag tool (paths, levees, dams); z defaults to the terrain. | **template**, **from**, **to**, z, orientation, unlock, force |
+| `placeRect` | ✅ · dry-run | build | Place a filled rectangle or a hollow ring of a 1×1 template. | **template**, **bbox**, hollow, z, orientation, unlock, force |
+| `watchdog.set` | ✅ · dry-run | ai survival | Turn the watchdog on or off or change how it reacts, for this session. | enabled, pauseOnCritical, slowSpeed |
+| `ledger.evaluate` | ✅ · dry-run | ai ledger | Check pending decisions' expectations now and close the decided ones. |  |
 | `building.rename` | ✅ · dry-run | buildings | Rename an entity (district, beaver, building with a name). | **id**, **name** |
 | `building.setBuildPriority` | ✅ · dry-run | core build | Construction priority of sites (VeryLow..VeryHigh). | **priority**, id, ids |
 | `building.setHaulPriority` | ✅ · dry-run | buildings | Haulers prioritize delivering to/from this building. | **prioritized**, id, ids |
@@ -98,7 +107,7 @@
 | `floodgate.set` | ✅ · dry-run | core water | Set floodgate height (and automation height / sync). Key tool for holding water before droughts and blocking badtide. | height, automationHeight, synchronize, id, ids |
 | `forester.setReplantDead` | ✅ · dry-run | nature | Forester replants dead trees. | **value**, id, ids |
 | `gate.setMode` | ✅ · dry-run | automation | Path gate: open \| closed \| automated. | **mode**, id, ids |
-| `ledger.add` | ✅ | core ai ledger | Record a decision/observation/outcome/game-over with reasoning, snapshot and expected impact. Returns the entry id for a later ledger.update with the observed outcome. Pass clientId to make a retried call idempotent. | **kind**, **title**, reasoning, expectedImpact, actions, snapshot, observedImpact, outcome, importance, pinned, tags, lesson, clientId |
+| `ledger.add` | ✅ | core ai ledger | Record a decision/observation/outcome/game-over with reasoning, snapshot, expected impact and `expect` (machine-checked predictions the mod closes automatically). Pass clientId to make a retried call idempotent. | **kind**, **title**, reasoning, expectedImpact, actions, snapshot, observedImpact, outcome, importance, pinned, tags, lesson, clientId, expect |
 | `ledger.update` | ✅ | core ai ledger | Fill in observed impact and outcome (success\|partial\|failure) for an earlier entry; optionally promote to a lesson. | **id**, observedImpact, outcome, importance, pinned, tags, reasoning, snapshot, lesson |
 | `lessons.add` | ✅ | ai ledger | Add a cross-game lesson (deduplicated by title; repeats raise timesConfirmed and importance). | **title**, **lesson**, source, evidence, tags, importance, pinned |
 | `lever.set` | ✅ · dry-run | automation | Switch a lever on/off, spring return, pinned. | on, springReturn, pinned, id, ids |
@@ -125,8 +134,6 @@
 | `httpAdapter.configure` | ⏳ stub | automation | HTTP adapter webhook config |  |
 | `migration.move` | ⏳ stub | districts | Move population between districts |  |
 | `migration.setRule` | ⏳ stub | districts | District migration minimum/allow flags |  |
-| `placeLine` | ⏳ stub | build | Place along a line like drag tools |  |
-| `placeRect` | ⏳ stub | build | Place a rectangle like drag tools |  |
 | `planting.prioritize` | ⏳ stub | nature | Farm/forester preferred plantable |  |
 | `recoveredGoods.delete` | ⏳ stub | build | Delete a recovered goods stack |  |
 | `sensor.configure` | ⏳ stub | automation | Configure sensors / logic (modes, thresholds) |  |
